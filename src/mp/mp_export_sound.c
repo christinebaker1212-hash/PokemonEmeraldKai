@@ -669,6 +669,12 @@ static void MeasureOne(FILE *out, const char *item, int tenths)
     struct MusicPlayerInfo *mp;
     u32 most = MEASURE_SECONDS * 60, start, end;
     double loud, peak;
+    // (tools/kaisong/fix_loops.py: MOEMON_MEASURE_SECONDS a longer pass, MOEMON_MEASURE_DUMP=DIR each render saved as
+    // DIR/<item>.f32, stereo floats at 42048 Hz from the song's start to its loop's jump back)
+    if (getenv("MOEMON_MEASURE_SECONDS") && atoi(getenv("MOEMON_MEASURE_SECONDS")) > 0)
+        most = (u32)atoi(getenv("MOEMON_MEASURE_SECONDS")) * 60;
+    if (most > MAX_FRAMES)
+        most = MAX_FRAMES;
     Silence();
     if (!strncmp(item, "song:", 5))
     {
@@ -692,6 +698,19 @@ static void MeasureOne(FILE *out, const char *item, int tenths)
     if (end <= start)
         end = R.len;
     Loudness(start, end, &loud, &peak);
+    if (getenv("MOEMON_MEASURE_DUMP"))
+    {
+        char path[512];
+        const char *base = strrchr(item, '/') ? strrchr(item, '/') + 1 : item;
+        FILE *f;
+        snprintf(path, sizeof(path), "%s/%s.f32", getenv("MOEMON_MEASURE_DUMP"), base);
+        if ((f = fopen(path, "wb")) != NULL)
+        {
+            u32 to = R.endFrame ? R.frameStart[R.endFrame - 1] : R.len;
+            fwrite(R.buf, sizeof(float) * 2, to, f);
+            fclose(f);
+        }
+    }
     fprintf(out, "%s\t%.1f\t%.2f\t%.2f\t%.1f\n", item, tenths / 10.0, loud, peak, (end - start) / (double)MIXER_RATE);
     fflush(out);
     m4aMPlayAllStop();
