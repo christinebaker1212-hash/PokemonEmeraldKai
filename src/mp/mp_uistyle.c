@@ -83,6 +83,8 @@ u8 MP_UiStyle_FromKey(const char *key)
     return UISTYLE_KAI;
 }
 
+static bool8 IsHealthboxSprite(u8 id);
+
 // ---------------------------------------------------------------------------------------------------- the pack
 // (the numbers tools/ui_styles/uipack.py writes)
 enum { OP_IMG = 1, OP_TEXT, OP_BAR, OP_FILL, OP_MSG, OP_LONG, OP_BACKING, OP_IMGSEL, OP_ROWMAP, OP_BLEND, OP_ICON, OP_CHOICES,
@@ -1780,7 +1782,9 @@ static void BattleHuds(struct UiPack *p, u16 *frame)
         const char *kind;
         char name[24];
 
-        if (!h->used || gHealthboxSpriteIds[b] >= MAX_SPRITES)
+        // (only while the sprite is still a box: back from a catch's MOéDEX page every sprite is gone and the number
+        // is the caught POKéMON's, which drew the box over it)
+        if (!h->used || !IsHealthboxSprite(gHealthboxSpriteIds[b]))
             continue;
         if ((gBattleTypeFlags & BATTLE_TYPE_SAFARI) && GetBattlerSide(b) == B_SIDE_PLAYER)
             continue;   // (the SAFARI ZONE's own box)

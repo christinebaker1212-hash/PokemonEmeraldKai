@@ -9179,3 +9179,11 @@ pile in CHECK opens it; B goes back to the mode it was opened from (B.pileBack, 
 is no longer ours); a new question arriving while a pile is open is set up behind it and the pile stays. The hints
 show {R}GY. Logs "[ygo] pile P of side S opened ... (mode M)", "pile closed: back to mode M". Scenario
 ygo_grave_any_time.
+
+## A catch's MOéDEX page after a level-up (2026-11-29)
+The user's shots: the page's words shifted right and wrapped round the screen, and back in the battle their own
+POKéMON's HP box over the caught one (every UI STYLE). Kai's catch EXP (Emerald gave none) can level a POKéMON up
+before the page: the level-up banner leaves gBattle_BG2_X at LEVEL_UP_BANNER_START (416), the page's words are on BG2
+and the battle's VBlank kept scrolling it. Cmd_displaydexinfo zeroes BG1 / BG2's scroll before the page. The page
+clears every sprite, so after it gHealthboxSpriteIds[0] is the caught POKéMON's sprite number: mp_uistyle.c draws a
+box only while that sprite IsHealthboxSprite. Scenario dex_catch_levelup (FIRERED; tools/test/check_dex_catch.py).

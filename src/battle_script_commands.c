@@ -11540,6 +11540,9 @@ static void Cmd_displaydexinfo(void)
             FreeAllWindowBuffers();
             gMpBattleSceneHidden = TRUE;   // Moemon Co-op: the layers drawn over the battle wait (mp.h)
             MP_LegacyAnim_ClearKept(MAX_BATTLERS_COUNT);   // Moemon Kai: a GENESIS / EPOCH BALL's caught ball faded with the scene
+            // Moemon Kai: the page's words are on BG2, scrolled by the battle's VBlank: a level-up from the catch's EXP
+            // (Emerald gave none) leaves the banner's scroll there and the page came out shifted and wrapped round
+            gBattle_BG1_X = gBattle_BG1_Y = gBattle_BG2_X = gBattle_BG2_Y = 0;
             gBattleCommunication[TASK_ID] = DisplayCaughtMonDexPage(SpeciesToNationalPokedexNum(species),
                                                                         gBattleMons[gBattlerTarget].otId,
                                                                         gBattleMons[gBattlerTarget].personality);

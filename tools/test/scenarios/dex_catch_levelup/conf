@@ -1,0 +1,9 @@
+# A catch whose EXP levels a POKéMON up, then the MOéDEX page: the page straight (the level-up banner's scroll of BG2
+# used to shift its words and wrap them round the screen), and back in the battle only the caught POKéMON, no UI STYLE
+# box drawn over it from a sprite number that is the POKéMON's after the page (tools/test/check_dex_catch.py)
+MODE=1
+TMO=120
+ENV_A="MOEMON_DEBUG_PARTY=280:50+"
+EXPECT_A=("after.bmp")
+UNEXPECT_A=("[crash]" "TIMEOUT")
+CHECK="python3 tools/test/check_dex_catch.py"
