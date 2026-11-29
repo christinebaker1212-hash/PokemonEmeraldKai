@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "global.h"
 #include "battle.h"
 #include "battle_util.h"
@@ -52,16 +53,20 @@ static s16 sNextBattler = -1;                      // the battler whose cry come
 // ---------------------------------------------------------------------------------------------------------------
 // Platinum's format (chatot_cry.c)
 
-// ChatotCry_StoreAudio: 2000 samples of 8 bits into 1000 bytes of two 4-bit samples (the first in the low half)
+// ChatotCry_StoreAudio: 2000 samples of 8 bits into 1000 bytes of two 4-bit samples (the first in the low half).
+// Rounded to the nearest of the 16 (Platinum's / 16 cut every quiet sound, -15 to 15, to silence: half the voice)
+static u8 Nibble(s8 v)
+{
+    int q = (v + 8 + 128) / 16 - 8;   // (round half up, without C's division toward zero)
+    return (u8)((q < -8 ? -8 : q > 7 ? 7 : q) + 8);
+}
+
 static void Store(struct Saying *s, const s8 *in)
 {
     int i;
     s->valid = TRUE;
     for (i = 0; i < SAYING_BYTES; i++)
-    {
-        u8 lo = (u8)((s8)(in[i * 2] / 16) + 8), hi = (u8)((s8)(in[i * 2 + 1] / 16) + 8);
-        s->data[i] = (s8)((lo & 0xF) | (hi << 4));
-    }
+        s->data[i] = (s8)(Nibble(in[i * 2]) | (Nibble(in[i * 2 + 1]) << 4));
 }
 
 // ChatotCry_GetUpsampledAudio: back to 2000 samples of 8 bits
@@ -149,6 +154,16 @@ void MP_Chatter_SetSaying(const s8 *samples)
     Store(&sOwn, samples);
     SaveOwn();
     MPNet_Log("chatter: a new saying (byte 15 = %d)", sOwn.data[15]);
+    {
+        // (tests: how much of the 16 steps the voice reaches)
+        u16 used = 0;
+        int i, n = 0;
+        for (i = 0; i < SAYING_BYTES; i++)
+            used |= 1 << (sOwn.data[i] & 0xF) | 1 << ((u8)sOwn.data[i] >> 4);
+        for (i = 0; i < 16; i++)
+            n += (used >> i) & 1;
+        MPNet_Log("chatter: the saying reaches %d of 16 steps", n);
+    }
     MP_Chatter_SendOwn();
 }
 
@@ -301,23 +316,49 @@ void MP_Chatter_Stop(void)
     sV.on = FALSE;
 }
 
+// From 2000 a second to the mix's 42048 through a windowed sinc (8 samples, 256 phases): drawn straight between the
+// samples the saying buzzed with their steps' copies above 1000 Hz, none of them the voice
+#define SINC_TAPS    8
+#define SINC_PHASES  256
+static float sSinc[SINC_PHASES][SINC_TAPS];
+
+static void SincTable(void)
+{
+    int ph, k;
+    for (ph = 0; ph < SINC_PHASES; ph++)
+        for (k = 0; k < SINC_TAPS; k++)
+        {
+            float d = (float)ph / SINC_PHASES - (k - (SINC_TAPS / 2 - 1)), x = 3.14159265f * d;
+            float sinc = d == 0 ? 1 : sinf(x) / x;
+            float w = 0.5f + 0.5f * cosf(3.14159265f * d / (SINC_TAPS / 2));
+            sSinc[ph][k] = sinc * w * 0.95f;
+        }
+}
+
 void MP_Chatter_Mix(float *buffer, s32 count)
 {
     s32 n;
     if (!sV.on)
         return;
+    if (sSinc[0][SINC_TAPS / 2 - 1] == 0)
+        SincTable();
     for (n = 0; n + 1 < count; n += 2)
     {
-        u32 i = (u32)(sV.pos >> 16);
-        float a, b, f, v;
+        s32 i = (s32)(sV.pos >> 16), k;
+        const float *c = sSinc[(sV.pos & 0xFFFF) >> 8];
+        float v = 0;
         if (i + 1 >= MIC_RECORD_SAMPLES)
         {
             sV.on = FALSE;
             break;
         }
-        f = (sV.pos & 0xFFFF) / 65536.0f;
-        a = sV.wave[i], b = sV.wave[i + 1];
-        v = (a + (b - a) * f) / 128.0f;
+        for (k = 0; k < SINC_TAPS; k++)
+        {
+            s32 j = i + k - (SINC_TAPS / 2 - 1);
+            if (j >= 0 && j < MIC_RECORD_SAMPLES)
+                v += sV.wave[j] * c[k];
+        }
+        v /= 128.0f;
         buffer[n] += v * sV.left;
         buffer[n + 1] += v * sV.right;
         sV.pos += sV.step;
@@ -412,9 +453,10 @@ static void Task_ChatterRecord(u8 taskId)
     if (Mic_RecordingDone())
     {
         s8 samples[MIC_RECORD_SAMPLES];
-        Mic_TakeRecording(samples);
-        MP_Chatter_SetSaying(samples);
-        gSpecialVar_Result = TRUE;
+        // (no voice in the seconds it waited: "failed to learn a new saying", the old one kept)
+        gSpecialVar_Result = Mic_TakeRecording(samples);
+        if (gSpecialVar_Result)
+            MP_Chatter_SetSaying(samples);
     }
     else if (!Mic_RecordingStalled())
         return;
@@ -443,8 +485,8 @@ static void Task_DebugRecord(u8 taskId)
         return;
     {
         s8 samples[MIC_RECORD_SAMPLES];
-        Mic_TakeRecording(samples);
-        MP_Chatter_SetSaying(samples);
+        if (Mic_TakeRecording(samples))
+            MP_Chatter_SetSaying(samples);
     }
     DestroyTask(taskId);
 }

@@ -8483,11 +8483,25 @@ res/moves/chatter/anim.s).
 
 - The microphone (src/platform/mic.c, include/mic.h): SDL's recording devices, open only while the game listens.
   OPTIONS > CONTROLS > MICROPHONE: DEFAULT (the PC's own) or a device by name, LEFT / RIGHT going round them; A listens
-  to every device at once and takes the first spoken into (a peak of 6000 / 32768; 15 seconds, B stops), as A on
+  to every device at once and takes the first spoken into (a peak of 3000 / 32768; 15 seconds, B stops), as A on
   CONTROLLER takes the pad a button is pressed on (option_menu.c OPT_MICROPHONE; ini `microphone =`, empty = DEFAULT;
-  a name over 20 letters shows in full on the hint line). A recording is one second heard at 8000 samples a second,
-  each four averaged into one: 2000 signed 8-bit samples at 2000 Hz, Platinum's MIC sampling
-  (CHATOT_CRY_SAMPLING_RATE). A device that stops sending for 3 seconds (by the clock) ends it: no saying.
+  a name over 20 letters shows in full on the hint line). A recording hears 8000 samples a second and waits up to 5
+  seconds for the voice (the first 10 ms at least 300 loud, -41 dBFS, and four times the quietest 10 ms before it, or
+  1200 loud from the start; loudness around each window's own middle), then keeps the second from 100 ms before it:
+  2000 signed 8-bit samples at 2000 Hz, Platinum's MIC sampling (CHATOT_CRY_SAMPLING_RATE). No voice in 5 seconds:
+  "failed to learn a new saying" and "try again?" (the old saying kept). A device that sends nothing for 3 seconds
+  ends it the same way.
+- The sound (2026-11-29; the user: "HEAVILY distorted, not pitched up, and extremely low quality"): the DS's
+  microphone was close and loud, a PC's is quiet, and Platinum's 4-bit saying kept nothing of a normal voice (peaks at
+  -24 dBFS left every sample silent, step 8; even -6 dBFS reached 5 of the 16 steps, the voice 5 dB above its
+  distortion). Mic_TakeRecording now takes out the line's offset, filters below 900 Hz (31-tap Blackman windowed sinc;
+  four averaged let 1-4 kHz fold down into the voice), keeps every fourth, and brings the loud part (99.5th of 100 by
+  loudness) to 112 of 127 (at most 64 times), rounded, the last 20 ms faded; mp_chatter.c Store rounds to the nearest
+  4-bit step (Platinum's / 16 made -15..15 silence), and the playback is an 8-tap windowed sinc (256 phases) instead
+  of a straight line between samples (which buzzed with copies of the steps above 1 kHz). The format, the save, the
+  blob and byte 15's rule are Platinum's as before; the speed is still Platinum's 1 to 1.25. Measured on a flite voice
+  at -24 dBFS: 15 of 16 steps, about 12 dB above its distortion (scenario chatter_quiet,
+  tools/test/check_chatter_quiet.py: the voice starting 1.44 s after A, over the room's hiss).
 - The saying (src/mp/mp_chatter.c): kept as Platinum keeps it, 1000 bytes of two 4-bit samples (ChatotCry_StoreAudio:
   sample / 16 + 8, the first in the low half), one per save in "<save>.chatter" (magic CHAT, version 1, the trainer ID,
   the 1000 bytes; written through AwFile; another player's save at the same path isn't read).

@@ -1,0 +1,10 @@
+# CHATTER from a PC's microphone (the user, 2026-11-29: "HEAVILY distorted ... extremely low quality"): a normal voice
+# (peaks at -24 dBFS, a PC microphone's, where the DS's was close and loud), starting 1.2 seconds after A, over the
+# room's hiss. The recording waits for it, keeps it from 100 ms before, and brings it up: the saying reaches most of
+# its 16 steps (before, a voice this loud left all of it silence: step 8 alone)
+MODE=1
+TMO=300
+ENV_A="MOEMON_MIC_WAV=$(pwd)/tools/test/scenarios/chatter_quiet/quiet.wav"
+EXPECT_A=("microphone: the voice from" "chatter: the saying reaches" "chatter quiet done")
+CHECK="python3 tools/test/check_chatter_quiet.py"
+UNEXPECT_A=("crash" "out of memory" "no voice heard")

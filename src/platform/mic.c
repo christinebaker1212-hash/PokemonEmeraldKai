@@ -1,11 +1,16 @@
 // Moemon Kai: the microphone, for CHATOT's CHATTER (include/mic.h). SDL's recording devices, opened only while the
 // game listens: the pick (every device at once, the first spoken into wins) and a recording (the chosen device, or the
-// PC's default, for one second). Devices are heard at 8000 samples a second and each four averaged into one, so a
-// recording is Platinum's own kind of sound: 2000 signed 8-bit samples (sound_chatot.c's CHATOT_CRY_SAMPLING_RATE).
+// PC's default). Devices are heard at 8000 samples a second; a recording waits for the voice (up to WAIT_SECONDS,
+// the 100 ms before it kept) and keeps the second from there, made into Platinum's own kind of sound: 2000
+// signed 8-bit samples (sound_chatot.c's CHATOT_CRY_SAMPLING_RATE). The DS's microphone was close and loud; a PC's is
+// quiet (a normal voice peaks far below full scale) and Platinum's 4-bit saying kept nothing of it (the user,
+// 2026-11-29: "HEAVILY distorted ... extremely low quality"): the second is filtered below 2000's own limit before it's
+// thinned to 2000 a second (four averaged let the higher sounds fold down into it) and brought up to a DS's loudness.
 // Tests: MOEMON_MIC_WAV=file.wav stands in for a microphone ("TEST MICROPHONE"), fed in as fast as a real one would be.
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <SDL2/SDL.h>
 #include "global.h"
 #include "mic.h"
@@ -14,8 +19,14 @@ void MPNet_Log(const char *fmt, ...);
 
 #define IN_RATE      8000
 #define IN_SAMPLES   (MIC_RECORD_SAMPLES * (IN_RATE / MIC_RECORD_RATE))   // one second heard
+#define WAIT_SECONDS 5                                                   // how long a recording waits for the voice
+#define IN_MAX       (IN_RATE * WAIT_SECONDS + IN_SAMPLES)
+#define ONSET_WIN    (IN_RATE / 100)                                     // the voice looked for 10 ms at a time
+#define ONSET_LOUD   300                                                 // (its loudness at least this, -41 dBFS)
+#define PRE_ROLL     (IN_RATE / 10)                                      // the 100 ms before the voice kept
+#define LPF_TAPS     31                                                  // the filter before 8000 -> 2000
 #define MAX_DEVICES  16
-#define PICK_LOUD    6000                                                // a peak this loud picks the device
+#define PICK_LOUD    3000                                                // a peak this loud picks the device
 #define PICK_FRAMES  (60 * 15)                                           // the pick gives up after 15 seconds
 
 static char sSelected[256];   // "" = the default device
@@ -37,8 +48,13 @@ static struct
     // a recording
     bool8 recording;
     SDL_AudioDeviceID dev;
-    s16 in[IN_SAMPLES];
+    s16 in[IN_MAX];
     SDL_atomic_t have;        // samples heard so far
+    int onset;                // where the kept second starts (-1: no voice yet)
+    int scanned;              // samples looked through for the voice
+    u32 noise;                // the quietest 10 ms heard so far (the room)
+    int lastHave;             // (a device that stops sending: Mic_RecordingStalled)
+    u32 lastGrowMs;
     SDL_atomic_t peak;
     u8 level;
     u32 startedMs;            // (SDL_GetTicks when the recording began)
@@ -311,12 +327,31 @@ static void PickUpdate(void)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// A recording: one second from the chosen device
+// A recording: the second from the voice on, from the chosen device
+
+// (around the window's own middle: a line's steady offset isn't a voice)
+static u32 WindowLoudness(const s16 *s, int n)
+{
+    int i;
+    double mean = 0, sum = 0;
+    for (i = 0; i < n; i++)
+        mean += s[i];
+    mean /= n;
+    for (i = 0; i < n; i++)
+        sum += (s[i] - mean) * (s[i] - mean);
+    return (u32)sqrt(sum / n);
+}
+
+static int CompareFloat(const void *a, const void *b)
+{
+    float x = *(const float *)a, y = *(const float *)b;
+    return x < y ? -1 : x > y;
+}
 
 static void SDLCALL RecordCallback(void *user, Uint8 *stream, int len)
 {
     const s16 *s = (const s16 *)stream;
-    int n = len / 2, have = SDL_AtomicGet(&M.have), take = IN_SAMPLES - have, p;
+    int n = len / 2, have = SDL_AtomicGet(&M.have), take = IN_MAX - have, p;
     (void)user;
     if (take <= 0)
         return;
@@ -336,6 +371,11 @@ bool8 Mic_StartRecording(void)
     SDL_AtomicSet(&M.have, 0);
     SDL_AtomicSet(&M.peak, 0);
     M.testPos = 0;
+    M.onset = -1;
+    M.scanned = 0;
+    M.noise = 0;
+    M.lastHave = 0;
+    M.lastGrowMs = SDL_GetTicks();
     if (TestMode())
     {
         M.recording = TRUE;
@@ -353,7 +393,7 @@ bool8 Mic_StartRecording(void)
     if (M.dev == 0)
         return FALSE;
     M.recording = TRUE;
-    M.startedMs = SDL_GetTicks();
+    M.startedMs = M.lastGrowMs = SDL_GetTicks();
     SDL_PauseAudioDevice(M.dev, 0);
     MPNet_Log("microphone: recording from %s", sSelected[0] ? sSelected : "the default");
     return TRUE;
@@ -365,8 +405,8 @@ static void RecordUpdate(void)
     {
         // as fast as a microphone hears it: a frame's worth of the file
         int have = SDL_AtomicGet(&M.have), take = IN_RATE / 60, i;
-        if (take > IN_SAMPLES - have)
-            take = IN_SAMPLES - have;
+        if (take > IN_MAX - have)
+            take = IN_MAX - have;
         for (i = 0; i < take; i++)
             M.in[have + i] = M.testPos + i < M.testLen ? M.test[M.testPos + i] : 0;
         SDL_AtomicSet(&M.peak, Peak(M.in + have, take));
@@ -374,34 +414,112 @@ static void RecordUpdate(void)
         SDL_AtomicAdd(&M.have, take);
     }
     M.level = (u8)(SDL_AtomicSet(&M.peak, 0) * 16 / 32768);
+    {
+        int have = SDL_AtomicGet(&M.have);
+        if (have != M.lastHave)
+            M.lastHave = have, M.lastGrowMs = SDL_GetTicks();
+        // the voice: the first 10 ms at least ONSET_LOUD and four times the quietest 10 ms heard before it (the
+        // room), or four times ONSET_LOUD whatever came before (a voice from the very start)
+        while (M.onset < 0 && M.scanned + ONSET_WIN <= have)
+        {
+            u32 rms = WindowLoudness(M.in + M.scanned, ONSET_WIN);
+            if (rms >= ONSET_LOUD && ((M.scanned > 0 && rms >= M.noise * 4) || rms >= ONSET_LOUD * 4))
+            {
+                M.onset = M.scanned > PRE_ROLL ? M.scanned - PRE_ROLL : 0;
+                MPNet_Log("microphone: the voice from %d ms", M.scanned * 1000 / IN_RATE);
+            }
+            if (M.scanned == 0 || rms < M.noise)
+                M.noise = rms;
+            M.scanned += ONSET_WIN;
+        }
+    }
 }
 
+// The second after the voice heard, or WAIT_SECONDS without one (Mic_TakeRecording then says so)
 bool8 Mic_RecordingDone(void)
 {
-    return M.recording && SDL_AtomicGet(&M.have) >= IN_SAMPLES;
+    int have = SDL_AtomicGet(&M.have);
+    if (!M.recording)
+        return FALSE;
+    return M.onset >= 0 ? have >= M.onset + IN_SAMPLES : have >= IN_MAX;
 }
 
-// A device that stopped sending: three seconds and still not one heard (the test file is fed by frames: never)
+// A device that stopped sending: three seconds without a sample (the test file is fed by frames: never)
 bool8 Mic_RecordingStalled(void)
 {
-    return M.recording && !Mic_RecordingDone() && M.dev != 0 && SDL_GetTicks() - M.startedMs > 3000;
+    return M.recording && !Mic_RecordingDone() && M.dev != 0 && SDL_GetTicks() - M.lastGrowMs > 3000;
 }
 
-void Mic_TakeRecording(s8 *out)
+// The kept second as Platinum's sound: the room's hum taken out, filtered below 1000 Hz (2000 a second's limit; a
+// windowed sinc), every fourth kept, brought up so its loud part (the 99.5th of 100 by loudness) is 112 of 127
+// (at most 64 times: a whisper isn't made a shout of the room), rounded, the last 20 ms faded out
+bool8 Mic_TakeRecording(s8 *out)
 {
-    int i, k;
+    static float sTaps[LPF_TAPS];
+    static float sWin[IN_SAMPLES];
+    float y[MIC_RECORD_SAMPLES], mag[MIC_RECORD_SAMPLES], mean = 0, loud, gain;
+    int i, k, have = SDL_AtomicGet(&M.have), start = M.onset;
+    bool8 heard = M.onset >= 0;
     if (M.dev != 0)
         SDL_PauseAudioDevice(M.dev, 1);
+    if (!heard)
+    {
+        MPNet_Log("microphone: no voice heard in %d seconds", WAIT_SECONDS);
+        memset(out, 0, MIC_RECORD_SAMPLES);
+        Mic_StopRecording();
+        return FALSE;
+    }
+    if (sTaps[(LPF_TAPS - 1) / 2] == 0)
+    {
+        float sum = 0, fc = 900.0f / IN_RATE;
+        for (k = 0; k < LPF_TAPS; k++)
+        {
+            float n = k - (LPF_TAPS - 1) / 2.0f, x = 2 * 3.14159265f * fc * n;
+            float sinc = n == 0 ? 2 * fc : sinf(x) / (3.14159265f * n);
+            float w = 0.42f - 0.5f * cosf(2 * 3.14159265f * k / (LPF_TAPS - 1)) + 0.08f * cosf(4 * 3.14159265f * k / (LPF_TAPS - 1));
+            sTaps[k] = sinc * w;
+            sum += sTaps[k];
+        }
+        for (k = 0; k < LPF_TAPS; k++)
+            sTaps[k] /= sum;
+    }
+    for (i = 0; i < IN_SAMPLES; i++)
+    {
+        sWin[i] = start + i < have ? M.in[start + i] : 0;
+        mean += sWin[i];
+    }
+    mean /= IN_SAMPLES;
     for (i = 0; i < MIC_RECORD_SAMPLES; i++)
     {
-        // four heard samples averaged into one (the high byte of their 16 bits: signed 8-bit, as Platinum's MIC)
-        int sum = 0, v;
-        for (k = 0; k < IN_RATE / MIC_RECORD_RATE; k++)
-            sum += M.in[i * (IN_RATE / MIC_RECORD_RATE) + k];
-        v = sum / (IN_RATE / MIC_RECORD_RATE) / 256;
-        out[i] = (s8)(v < -128 ? -128 : v > 127 ? 127 : v);
+        float acc = 0;
+        int c = i * (IN_RATE / MIC_RECORD_RATE);
+        for (k = 0; k < LPF_TAPS; k++)
+        {
+            int j = c + k - (LPF_TAPS - 1) / 2;
+            if (j >= 0 && j < IN_SAMPLES)
+                acc += (sWin[j] - mean) * sTaps[k];
+        }
+        y[i] = acc / 256.0f;   // (the high byte: signed 8-bit, as Platinum's MIC)
+        mag[i] = fabsf(y[i]);
     }
+    qsort(mag, MIC_RECORD_SAMPLES, sizeof(float), CompareFloat);
+    loud = mag[MIC_RECORD_SAMPLES * 995 / 1000];
+    gain = loud > 0 ? 112.0f / loud : 1;
+    if (gain > 64)
+        gain = 64;
+    for (i = 0; i < MIC_RECORD_SAMPLES; i++)
+    {
+        float v = y[i] * gain;
+        int fade = MIC_RECORD_SAMPLES - i, q;
+        if (fade < MIC_RECORD_RATE / 50)
+            v = v * fade / (MIC_RECORD_RATE / 50);
+        q = (int)floorf(v + 0.5f);
+        out[i] = (s8)(q < -128 ? -128 : q > 127 ? 127 : q);
+    }
+    MPNet_Log("microphone: a second from %d ms, brought up %d.%d times", start * 1000 / IN_RATE, (int)gain,
+              (int)(gain * 10) % 10);
     Mic_StopRecording();
+    return TRUE;
 }
 
 void Mic_StopRecording(void)
