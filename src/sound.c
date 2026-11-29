@@ -1,6 +1,7 @@
 // Moemon Kai: defines the song functions mp_kaisong_scene.h wraps
 #define MP_KAISONG_NO_SCENE
 #include <stdio.h>
+#include <string.h>
 #include "global.h"
 #include "gba/m4a_internal.h"
 #include "sound.h"
@@ -62,6 +63,69 @@ static const struct Fanfare sFanfares[] = {
     [FANFARE_REGISTER_MATCH_CALL] = { MUS_REGISTER_MATCH_CALL, 135 },
 };
 
+// Moemon Kai: the map's song stopped on the field with nothing meaning it to (the user, 2026-11-29: KANTO's, JOHTO's,
+// SINNOH's and UNOVA's songs "stop for good" after a few minutes standing still, a new map bringing them back; not
+// seen in the tests): standing free on the field, the map's song steady (state 2), no fanfare, script or menu, and the
+// BGM player paused or with every track ended for 2 seconds: it plays on (paused) or starts again (ended), and
+// music_log.txt beside the game says what the player was found like, so the cause can be found
+#define MUSIC_WATCH_FRAMES 120
+bool8 MP_IsLocalFree(void);
+bool8 ScriptContext_IsEnabled(void);
+void CB2_Overworld(void);
+void MPNet_Log(const char *fmt, ...);
+extern u8 gMpTestMusicLock;
+struct SaveBlock1;
+
+static void MapMusicWatchReport(const char *what)
+{
+    static char sLog[4096];
+    static u16 sLen;
+    struct MusicPlayerInfo *mp = &gMPlayInfo_BGM;
+    char line[320];
+    int n = snprintf(line, sizeof(line),
+                     "%s: map %d.%d song %u (header %s) status %08x tracks %u ident %08x fade %u/%u/%04x tempo %u/%u clock %u\n",
+                     what, gSaveBlock1Ptr ? gSaveBlock1Ptr->location.mapGroup : -1,
+                     gSaveBlock1Ptr ? gSaveBlock1Ptr->location.mapNum : -1, (unsigned)sCurrentMapMusic,
+                     mp->songHeader == NULL ? "none" : "set", (unsigned)mp->status, (unsigned)mp->trackCount,
+                     (unsigned)mp->ident, (unsigned)mp->fadeOI, (unsigned)mp->fadeOC, (unsigned)mp->fadeOV,
+                     (unsigned)mp->tempoD, (unsigned)mp->tempoI, (unsigned)mp->clock);
+    MPNet_Log("music: %s", line);
+    if (n > 0 && sLen + n < (int)sizeof(sLog))
+    {
+        void AwFile_WriteNow(const char *path, const void *data, size_t size);
+        memcpy(sLog + sLen, line, n);
+        sLen += n;
+        AwFile_WriteNow("music_log.txt", sLog, sLen);
+    }
+}
+
+static void MapMusicWatch(void)
+{
+    static u16 sStill;
+    struct MusicPlayerInfo *mp = &gMPlayInfo_BGM;
+    bool8 paused = (mp->status & MUSICPLAYER_STATUS_PAUSE) != 0, ended = (mp->status & MUSICPLAYER_STATUS_TRACK) == 0;
+    if (sCurrentMapMusic == 0 || sCurrentMapMusic == MUS_NONE || gDisableMusic || gMpTestMusicLock || gMain.inBattle
+     || gMain.callback2 != CB2_Overworld || !IsFanfareTaskInactive() || ScriptContext_IsEnabled() || !MP_IsLocalFree()
+     || (!paused && !ended) || (mp->fadeOI && !(mp->fadeOV & FADE_IN)))
+    {
+        sStill = 0;
+        return;
+    }
+    if (++sStill < MUSIC_WATCH_FRAMES)
+        return;
+    sStill = 0;
+    if (paused && !ended)
+    {
+        MapMusicWatchReport("the map's song was paused, played on");
+        m4aMPlayContinue(mp);
+    }
+    else
+    {
+        MapMusicWatchReport("the map's song had ended, started again");
+        PlayBGM(sCurrentMapMusic);
+    }
+}
+
 void InitMapMusic(void)
 {
     gDisableMusic = FALSE;
@@ -79,6 +143,8 @@ void MapMusicMain(void)
         PlayBGM(sCurrentMapMusic);
         break;
     case 2:
+        MapMusicWatch();
+        break;
     case 3:
     case 4:
         break;

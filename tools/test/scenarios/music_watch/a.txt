@@ -1,0 +1,13 @@
+pressuntil A field 5000
+mp godmode 1
+mp warp 37,76,10,10
+wait 200
+mp bgm
+mp bgmstop
+wait 30
+mp bgm
+waitlog 600 music: the map's song was paused, played on
+wait 60
+mp bgm
+log music watch done
+quit

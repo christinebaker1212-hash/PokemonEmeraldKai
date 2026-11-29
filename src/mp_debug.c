@@ -3132,6 +3132,12 @@ void MP_TestCommand(const char *cmd, const char *arg)
                Arcade_Title(game), bad);
         Arcade_Close();
     }
+    else if (strcmp(cmd, "bgmstop") == 0)
+    {
+        // bgmstop - the music player paused as if something had stopped it (sound.c MapMusicWatch's test)
+        m4aMPlayStop(&gMPlayInfo_BGM);
+        printf("[test] bgmstop status %08x\n", (unsigned)gMPlayInfo_BGM.status);
+    }
     else if (strcmp(cmd, "bgm") == 0)
     {
         // bgm - which song the music player plays now, and how many tracks / voices it has

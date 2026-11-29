@@ -1,0 +1,7 @@
+# The map's song stopped on the field with nothing meaning it to (the user, 2026-11-29: KANTO's... songs "stop for
+# good" after a few minutes standing still): sound.c MapMusicWatch plays it on after 2 seconds and says so (music_log.txt)
+MODE=1
+TMO=120
+ENV_A="MOEMON_DEBUG_REGION=2 MOEMON_DEBUG_WARP=34,0,10,10"
+EXPECT_A=("bgmstop status 8" "music: the map's song was paused, played on" "music watch done")
+UNEXPECT_A=("[crash]" "TIMEOUT")

@@ -9201,3 +9201,13 @@ before the page: the level-up banner leaves gBattle_BG2_X at LEVEL_UP_BANNER_STA
 and the battle's VBlank kept scrolling it. Cmd_displaydexinfo zeroes BG1 / BG2's scroll before the page. The page
 clears every sprite, so after it gHealthboxSpriteIds[0] is the caught POKéMON's sprite number: mp_uistyle.c draws a
 box only while that sprite IsHealthboxSprite. Scenario dex_catch_levelup (FIRERED; tools/test/check_dex_catch.py).
+
+## The map's song kept playing (2026-11-29)
+The user: KANTO's, JOHTO's, SINNOH's and UNOVA's songs "stop for good" after a few minutes standing still (solo and
+online), a new map bringing them back; HOENN's fine. Not reproduced: every song those regions' maps play has its GOTO
+(the one without, mus_unova_h_02, is Black's own ending piece), and 25 minutes standing in KANTO / JOHTO towns and
+routes, rain, storms and sun, ambient cries and autosaves all kept the music. So sound.c MapMusicWatch (from
+MapMusicMain's steady state 2): on the field, standing free (no script, menu, fanfare or battle, not fading), the map's
+song set and the BGM player paused or every track ended for 2 seconds: it plays on (paused) or starts again (ended),
+logs "music: ..." and appends the player's state (map, song, status, ident, fade, tempo, clock) to music_log.txt beside
+the game, for finding the cause. `mp bgmstop` pauses it by hand; scenario music_watch.
