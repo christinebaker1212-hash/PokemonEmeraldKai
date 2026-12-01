@@ -2624,6 +2624,10 @@ void BufferStringBattle(u16 stringID)
     case STRINGID_MP_INTIMIDATE_ALL:
         stringPtr = GetBattlerSide(gBattlerTarget) == B_SIDE_PLAYER ? sText_MpIntimidatePartyAll : sText_MpIntimidateFoesAll;
         break;
+    case STRINGID_MP_SAFARI:
+    case STRINGID_MP_SAFARI2:
+        stringPtr = MP_Safari_Text(stringID - STRINGID_MP_SAFARI);   // Moemon Kai: the region's SAFARI ZONE (mp_safari.c)
+        break;
     case STRINGID_ORRE_TEXT:
     case STRINGID_ORRE_TEXT2:
         stringPtr = Orre_Shadow_BattleText(stringID - STRINGID_ORRE_TEXT);   // Moemon Kai: Colosseum's words

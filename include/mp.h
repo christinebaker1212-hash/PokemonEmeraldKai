@@ -522,6 +522,16 @@ bool8 MP_Dewford_Sanitize(void);
 bool8 MP_IsEasyChatWordInvalid(u16 easyChatWord);
 void MP_SendAppearance(void);
 bool8 MP_IsInOverworld(void);
+// Moemon Kai: each region's SAFARI ZONE by its own game's rules (src/mp/mp_safari.c)
+void MP_Safari_BattleStart(void);
+const u8 *MP_Safari_MenuText(void);
+bool8 MP_Safari_NoPokeblockCase(void);
+bool8 MP_Safari_Bait(void);
+bool8 MP_Safari_Rock(void);
+bool8 MP_Safari_Watch(void);
+bool8 MP_Safari_Flees(bool8 *flees);
+u16 MP_Safari_CatchRate(u16 species);
+const u8 *MP_Safari_Text(u8 n);
 bool8 MP_IsLocalFree(void);
 
 // The CANDY JAR (mp_candy.c): candies from released Moemon, ten of a kind make a RARE CANDY

@@ -1,0 +1,7 @@
+# Each region's SAFARI ZONE by its own game's rules (the user, 2026-12-01): KANTO's is FireRed's: BALL / BAIT / ROCK /
+# RUN, FireRed's catch factor (BAIT halves it, a ROCK doubles it) and the species' FireRed flee rate (mp_safari.c)
+MODE=1
+TMO=180
+ENV_A="MOEMON_DEBUG_REGION=2 MOEMON_DEBUG_WARP=34,0,10,10"
+EXPECT_A=("safari: KANTO's rules (catch 3, flee 9)" "safari: BAIT (catch 3, flee 9)" "safari: ROCK (catch 6, flee 9)" "safari kanto done")
+UNEXPECT_A=("[crash]" "TIMEOUT")

@@ -9211,3 +9211,33 @@ MapMusicMain's steady state 2): on the field, standing free (no script, menu, fa
 song set and the BGM player paused or every track ended for 2 seconds: it plays on (paused) or starts again (ended),
 logs "music: ..." and appends the player's state (map, song, status, ident, fade, tempo, clock) to music_log.txt beside
 the game, for finding the cause. `mp bgmstop` pauses it by hand; scenario music_watch.
+
+## Level-ups straight to the next move, each region's SAFARI ZONE (2026-12-01)
+- The user: "a level 6 Pokemon that learns a move at level 20 gaining x amount of EXP that would level it to 30 should
+  level up to 20, learn the move, then level up to 30" (as RARE CANDIES by the handful already did). pokemon.c
+  MP_LevelUpStop: the level CURREXP + GAINED reaches, stopping at the first that teaches a move (one past the GENERATION
+  doesn't count); the player's and the partner's controllers (both EXP-bar paths) and mp_coop.c MP_Coop_MirrorExp level
+  to it in one step, the stats box showing the whole gain (beforeLvlUp is taken before the EXP update); friendship
+  still rises once a level (battle_script_commands.c MpGrewFriendship, sMpLevelBefore). Log "exp: slot S grew to LvN";
+  scenario levelup_skip (TORCHIC Lv5 beating a Lv100 CHANSEY: 7, 10, 16). exp_share_egg now expects 1.5x LUCKY EGG.
+- The user: "The Safari Zone in each region must follow that region's rules, not Hoenn's rules, including the menu
+  options and calculation for battles." src/mp/mp_safari.c over Emerald's safari battle (menu battle_controller_safari.c,
+  actions battle_util.c HandleAction_ThrowPokeblock / GoNear / WatchesCarefully, the flee battle_ai_script_commands.c
+  Cmd_if_random_safari_flee, the catch Cmd_handleballthrow: catchRate now u16 for the stages, the SAFARI BALL out of
+  CAPTURE POWER's 255 cap), from the pret decomps:
+  - KANTO, FireRed's: BALL / BAIT / ROCK / RUN; catch factor catchRate*100/1275, BAIT halves it (min 3) for 2-6 turns of
+    eating (flee factor /4), a ROCK doubles it (max 20) for 2-6 turns of anger (flee x2, max 20; the catch factor back
+    when anger ends); flee factor the species' FireRed rate *100/1275 (min 2), x5 a percent. 600 steps.
+  - SINNOH's GREAT MARSH, Platinum's: BALL / BAIT / MUD / RUN on catch and flee stages 0-12 (6 = x1): BAIT catch +1, flee
+    +1 9 in 10 ("is eating!" / "is busy eating!"); MUD flee -1, catch -1 9 in 10 ("is angry!" / "is beside itself with
+    anger!"); catch rate catchRate x {10/40..40/10}[stage]; it flees when Random() % 255 <= its Platinum rate x the
+    flee stage's fraction. 500 steps.
+  - JOHTO's, HeartGold's / SoulSilver's: the same stages and flee rule with HeartGold's rates, BAIT and MUD doing each
+    other's (BAIT flee -1, catch -1 9 in 10; MUD catch +1, flee +1 9 in 10: battle_controller_player.c SafariThrowMud /
+    SafariRun with subscripts 227 / 228); no step limit (its 30 SAFARI BALLS end it: safari_zone.c).
+  - HOENN: Emerald's own, untouched.
+  Rates by National POKéDEX number in src/data/mp_safari_rates.h (tools/moemon_safari/gen_safari.py from pokefirered,
+  pokeplatinum, pokeheartgold). Gen 4's words are Platinum's / HeartGold's; FireRed's ROCK thrown on the POKéBLOCK's arc
+  (battle_anim_throw.c gMpSafariRockSpriteTemplate, B_ANIM_MP_SAFARI_ROCK) and the MUD (gMpSafariMudSpriteTemplate,
+  B_ANIM_MP_SAFARI_MUD), then FireRed's anger marks; BAIT is the POKéBLOCK throw. Lines through STRINGID_MP_SAFARI / _2.
+  Scenarios safari_kanto, safari_johto, safari_sinnoh, safari_hoenn.

@@ -3542,6 +3542,7 @@ static void BattleStartClearSetData(void)
     gBattleStruct->safariPkblThrowCounter = 0;
     *(&gBattleStruct->safariCatchFactor) = gSpeciesInfo[GetMonData(&gEnemyParty[0], MON_DATA_SPECIES)].catchRate * 100 / 1275;
     gBattleStruct->safariEscapeFactor = 3;
+    MP_Safari_BattleStart();   // Moemon Kai: the region's own rules (mp_safari.c)
     gBattleStruct->wildVictorySong = 0;
     gBattleStruct->moneyMultiplier = 1;
 
@@ -4825,6 +4826,8 @@ static void HandleTurnActionSelectionState(void)
                     }
                     break;
                 case B_ACTION_SAFARI_POKEBLOCK:
+                    if (MP_Safari_NoPokeblockCase())
+                        break;   // Moemon Kai: BAIT, thrown at once (mp_safari.c)
                     BtlController_EmitChooseItem(B_COMM_TO_CONTROLLER, gBattleStruct->battlerPartyOrders[gActiveBattler]);
                     MarkBattlerForControllerExec(gActiveBattler);
                     break;
@@ -5008,7 +5011,9 @@ static void HandleTurnActionSelectionState(void)
                     gBattleCommunication[gActiveBattler]++;
                     break;
                 case B_ACTION_SAFARI_POKEBLOCK:
-                    if ((gBattleBufferB[gActiveBattler][1] | (gBattleBufferB[gActiveBattler][2] << 8)) != 0)
+                    if (MP_Safari_NoPokeblockCase())
+                        gBattleCommunication[gActiveBattler]++;
+                    else if ((gBattleBufferB[gActiveBattler][1] | (gBattleBufferB[gActiveBattler][2] << 8)) != 0)
                         gBattleCommunication[gActiveBattler]++;
                     else
                         gBattleCommunication[gActiveBattler] = STATE_BEFORE_ACTION_CHOSEN;

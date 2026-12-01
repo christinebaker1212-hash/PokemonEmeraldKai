@@ -395,6 +395,35 @@ const u16 gBallOpenFadeColors[] =
     RGB(4, 0, 0),
 };
 
+// Moemon Kai: SAFARI ZONES by region (mp_safari.c): FireRed's ROCK (pokefirered battle_anim_special.c
+// gSafariRockTemplate) and the GREAT MARSH's / JOHTO's MUD, on the POKéBLOCK's arc
+static const union AnimCmd sAnim_MpSafariRock[] = {ANIMCMD_FRAME(64, 1), ANIMCMD_END};
+static const union AnimCmd *const sAnims_MpSafariRock[] = {sAnim_MpSafariRock};
+static const union AnimCmd sAnim_MpSafariMud[] = {ANIMCMD_FRAME(1, 1), ANIMCMD_END};
+static const union AnimCmd *const sAnims_MpSafariMud[] = {sAnim_MpSafariMud};
+
+const struct SpriteTemplate gMpSafariRockSpriteTemplate =
+{
+    .tileTag = ANIM_TAG_ROCKS,
+    .paletteTag = ANIM_TAG_ROCKS,
+    .oam = &gOamData_AffineOff_ObjNormal_32x32,
+    .anims = sAnims_MpSafariRock,
+    .images = NULL,
+    .affineAnims = gDummySpriteAffineAnimTable,
+    .callback = SpriteCB_PokeBlock_Throw,
+};
+
+const struct SpriteTemplate gMpSafariMudSpriteTemplate =
+{
+    .tileTag = ANIM_TAG_MUD_SAND,
+    .paletteTag = ANIM_TAG_MUD_SAND,
+    .oam = &gOamData_AffineOff_ObjNormal_16x16,
+    .anims = sAnims_MpSafariMud,
+    .images = NULL,
+    .affineAnims = gDummySpriteAffineAnimTable,
+    .callback = SpriteCB_PokeBlock_Throw,
+};
+
 const struct SpriteTemplate gPokeblockSpriteTemplate =
 {
     .tileTag = ANIM_TAG_POKEBLOCK,

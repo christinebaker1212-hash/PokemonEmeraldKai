@@ -71,7 +71,9 @@ void EnterSafariMode(void)
     SetSafariZoneFlag();
     ClearAllPokeblockFeeders();
     gNumSafariBalls = 30;
-    sSafariZoneStepCounter = MP_Region_Current() == REGION_KANTO ? 600 : 500;   // Moemon Kai: FireRed's 600 in KANTO
+    // Moemon Kai: FireRed's 600 in KANTO; HeartGold's / SoulSilver's JOHTO has no limit (its 30 SAFARI BALLS end it:
+    // pokeheartgold scrcmd_c.c ScrCmd_SafariZoneAction, field_control.c FieldSystem_UpdateSafari): never counted down
+    sSafariZoneStepCounter = MP_Region_Current() == REGION_KANTO ? 600 : MP_Region_Current() == REGION_JOHTO ? 0 : 500;
     sSafariZoneCaughtMons = 0;
     sSafariZonePkblkUses = 0;
     if (S3D_IsSinnohGroup(gSaveBlock1Ptr->location.mapGroup))
@@ -110,6 +112,8 @@ bool8 SafariZoneTakeStep(void)
     }
 
     DecrementFeederStepCounters();
+    if (MP_Region_Current() == REGION_JOHTO)
+        return FALSE;   // Moemon Kai: no step limit in JOHTO's (HeartGold's)
     sSafariZoneStepCounter--;
     if (sSafariZoneStepCounter == 0)
     {

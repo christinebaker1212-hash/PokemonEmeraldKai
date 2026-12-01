@@ -1,0 +1,27 @@
+pressuntil A field 5000
+mp godmode 1
+mp warp 35,33,10,10
+wait 200
+mp safari
+mp wild 123:25
+wait 640
+press A 4
+wait 120
+shot johto_menu
+press RIGHT 4
+press A 4
+waitlog 600 safari: BAIT
+wait 40
+shot johto_bait
+mash B 40 12
+wait 200
+press LEFT 4
+press DOWN 4
+press A 4
+waitlog 600 safari: MUD
+wait 40
+shot johto_mud
+wait 400
+mp safari info
+log safari johto done
+quit

@@ -406,6 +406,8 @@
 #define STRINGID_MP_CRIT_ON                 411   // Moemon Co-op: a spread move's targets at once: "A critical hit on X!"
 #define STRINGID_MP_SUPER_ON                412   // ... "It's super effective on X!"
 #define STRINGID_MP_NOTVERY_ON              413   // ... "It's not very effective on X..." 
+#define STRINGID_MP_SAFARI                  414   // Moemon Kai: a SAFARI ZONE's line by its region's rules (mp_safari.c)
+#define STRINGID_MP_SAFARI2                 415   // ... and the POKéMON's reaction
 
 // Moemon Kai: Gen 4 messages, 420 on (handled in BufferStringBattle, not the table)
 #include "constants/battle_gen4_strings.h"

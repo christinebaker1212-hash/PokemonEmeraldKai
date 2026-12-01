@@ -1,0 +1,11 @@
+pressuntil A field 5000
+mp godmode 1
+mp safari
+mp wild 115:25
+wait 640
+press A 4
+wait 120
+shot hoenn_menu
+mp safari info
+log safari hoenn done
+quit

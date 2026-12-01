@@ -1,0 +1,5 @@
+# HOENN's SAFARI ZONE stays Emerald's own (BALL / POKéBLOCK / GO NEAR / RUN): no other region's rules (mp_safari.c)
+MODE=1
+TMO=120
+EXPECT_A=("safari: mode 1 balls 30 steps 500" "safari hoenn done")
+UNEXPECT_A=("[crash]" "TIMEOUT" "safari: KANTO's rules" "safari: JOHTO's rules" "safari: SINNOH's rules")

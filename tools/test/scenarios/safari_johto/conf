@@ -1,0 +1,7 @@
+# JOHTO's SAFARI ZONE is HeartGold's / SoulSilver's: BALL / BAIT / MUD / RUN on catch and flee stages from 0 to 12 (6 to
+# start), BAIT lowering the flee stage, MUD raising the catch stage (mp_safari.c); no step limit
+MODE=1
+TMO=180
+ENV_A="MOEMON_DEBUG_REGION=1 MOEMON_DEBUG_WARP=35,22,1,1"
+EXPECT_A=("safari: JOHTO's rules (catch 6, flee 6)" "safari: BAIT (catch " "flee 5)" "safari: MUD (catch " "steps 0" "safari johto done")
+UNEXPECT_A=("[crash]" "TIMEOUT")

@@ -1,0 +1,7 @@
+# SINNOH's GREAT MARSH is Platinum's: BALL / BAIT / MUD / RUN on catch and flee stages from 0 to 12 (6 to start), BAIT
+# raising the catch stage, MUD lowering the flee stage (mp_safari.c); 500 steps
+MODE=1
+TMO=180
+ENV_A="MOEMON_DEBUG_REGION=3 MOEMON_DEBUG_WARP=40,1,10,10"
+EXPECT_A=("safari: SINNOH's rules (catch 6, flee 6)" "safari: BAIT (catch 7," "safari: MUD (catch " "steps 500" "safari sinnoh done")
+UNEXPECT_A=("[crash]" "TIMEOUT")

@@ -460,7 +460,7 @@ static void SafariHandleChooseAction(void)
     s32 i;
 
     gBattlerControllerFuncs[gActiveBattler] = HandleChooseActionAfterDma3;
-    BattlePutTextOnWindow(gText_SafariZoneMenu, B_WIN_ACTION_MENU);
+    BattlePutTextOnWindow(MP_Safari_MenuText() ? MP_Safari_MenuText() : gText_SafariZoneMenu, B_WIN_ACTION_MENU);   // Moemon Kai: the region's (mp_safari.c)
 
     for (i = 0; i < 4; i++)
         ActionSelectionDestroyCursorAt(i);

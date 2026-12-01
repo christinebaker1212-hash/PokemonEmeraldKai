@@ -349,6 +349,36 @@ BattleScript_ActionThrowPokeblock:
 	waitmessage B_WAIT_TIME_LONG
 	end2
 
+@ Moemon Kai: SAFARI ZONES by region (mp_safari.c): the throw's line, the throw, and the reaction when the region
+@ words one (MULTISTRING_CHOOSER 1: Platinum's / HeartGold's "is eating!", "is angry!"...)
+BattleScript_MpSafariThrowBait::
+	printstring STRINGID_MP_SAFARI
+	waitmessage B_WAIT_TIME_LONG
+	playanimation BS_ATTACKER, B_ANIM_POKEBLOCK_THROW, NULL
+	goto BattleScript_MpSafariReaction
+
+BattleScript_MpSafariThrowRock::
+	printstring STRINGID_MP_SAFARI
+	waitmessage B_WAIT_TIME_LONG
+	playanimation BS_ATTACKER, B_ANIM_MP_SAFARI_ROCK, NULL
+	goto BattleScript_MpSafariReaction
+
+BattleScript_MpSafariThrowMud::
+	printstring STRINGID_MP_SAFARI
+	waitmessage B_WAIT_TIME_LONG
+	playanimation BS_ATTACKER, B_ANIM_MP_SAFARI_MUD, NULL
+BattleScript_MpSafariReaction:
+	jumpifbyte CMP_EQUAL, cMULTISTRING_CHOOSER, 0, BattleScript_MpSafariEnd
+	printstring STRINGID_MP_SAFARI2
+	waitmessage B_WAIT_TIME_LONG
+BattleScript_MpSafariEnd:
+	end2
+
+BattleScript_MpSafariWatch::
+	printstring STRINGID_MP_SAFARI
+	waitmessage B_WAIT_TIME_LONG
+	end2
+
 BattleScript_ActionWallyThrow:
 	printstring STRINGID_RETURNMON
 	waitmessage B_WAIT_TIME_LONG

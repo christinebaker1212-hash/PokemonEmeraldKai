@@ -416,6 +416,8 @@ gBattleAnims_General::
 	ptrvalue General_IngrainHeal              /* B_ANIM_INGRAIN_HEAL*/
 	ptrvalue General_WishHeal                 /* B_ANIM_WISH_HEAL*/
 	ptrvalue General_MpGimmick                /* B_ANIM_MP_GIMMICK*/
+	ptrvalue General_MpSafariRock             /* B_ANIM_MP_SAFARI_ROCK*/
+	ptrvalue General_MpSafariMud              /* B_ANIM_MP_SAFARI_MUD*/
 
 	.align 2
 gBattleAnims_Special::
@@ -10384,6 +10386,44 @@ General_PokeblockThrow:
 	createvisualtask AnimTask_SwayMon, 5, 1, 8, 1536, 2, ANIM_TARGET
 	waitforvisualfinish
 	createvisualtask AnimTask_FreePokeblockGfx, 2
+	end
+
+@ Moemon Kai: SAFARI ZONES by region (mp_safari.c): FireRed's ROCK (pokefirered General_SafariRockThrow) and the
+@ GREAT MARSH's / JOHTO's MUD, thrown as the POKeBLOCK is, then the POKeMON angry (FireRed's SafariReaction_Angry)
+General_MpSafariRock:
+	createvisualtask AnimTask_SetAttackerTargetLeftPos, 2, 0
+	loadspritegfx ANIM_TAG_ROCKS
+	loadspritegfx ANIM_TAG_IMPACT
+	loadspritegfx ANIM_TAG_ANGER
+	delay 0
+	waitplaysewithpan SE_M_JUMP_KICK, SOUND_PAN_ATTACKER, 22
+	createsprite gMpSafariRockSpriteTemplate, ANIM_TARGET, 3, -17, 14, 8, 0
+	delay 50
+	playsewithpan SE_M_DOUBLE_SLAP, SOUND_PAN_TARGET
+	createsprite gBasicHitSplatSpriteTemplate, ANIM_TARGET, 2, -4, -20, ANIM_TARGET, 2
+	waitforvisualfinish
+	goto MpSafari_Angry
+
+General_MpSafariMud:
+	createvisualtask AnimTask_SetAttackerTargetLeftPos, 2, 0
+	loadspritegfx ANIM_TAG_MUD_SAND
+	loadspritegfx ANIM_TAG_ANGER
+	delay 0
+	waitplaysewithpan SE_M_JUMP_KICK, SOUND_PAN_ATTACKER, 22
+	createsprite gMpSafariMudSpriteTemplate, ANIM_TARGET, 3, -18, 12, 0, 16
+	delay 50
+	playsewithpan SE_M_SAND_ATTACK, SOUND_PAN_TARGET
+	waitforvisualfinish
+	goto MpSafari_Angry
+
+MpSafari_Angry:
+	createsprite gAngerMarkSpriteTemplate, ANIM_TARGET, 2, ANIM_TARGET, 20, -20
+	playsewithpan SE_M_SWAGGER2, SOUND_PAN_TARGET
+	waitforvisualfinish
+	delay 12
+	createsprite gAngerMarkSpriteTemplate, ANIM_TARGET, 2, ANIM_TARGET, -20, -20
+	playsewithpan SE_M_SWAGGER2, SOUND_PAN_TARGET
+	waitforvisualfinish
 	end
 
 General_ItemKnockoff:

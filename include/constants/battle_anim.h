@@ -381,6 +381,8 @@
 #define B_ANIM_INGRAIN_HEAL             21
 #define B_ANIM_WISH_HEAL                22
 #define B_ANIM_MP_GIMMICK               23   // Moemon Kai: MEGA / TERA / DYNAMAX (battle_gimmick.c AnimTask_MpGimmick)
+#define B_ANIM_MP_SAFARI_ROCK           24   // Moemon Kai: FireRed's SAFARI ZONE ROCK (mp_safari.c)
+#define B_ANIM_MP_SAFARI_MUD            25   // ... the GREAT MARSH's / JOHTO's MUD
 
 // special animations table (gBattleAnims_Special)
 #define B_ANIM_LVL_UP                   0
