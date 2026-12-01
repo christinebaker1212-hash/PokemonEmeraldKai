@@ -3165,6 +3165,35 @@ void GiveBoxMonInitialMoveset(struct BoxPokemon *boxMon)
     }
 }
 
+// Moemon Kai: EXP in battle levels straight to the next level that teaches a move, as RARE CANDIES do (the user,
+// 2026-12-01: "a level 6 Pokemon that learns a move at level 20 gaining x amount of EXP that would level it to 30
+// should level up to 20, learn the move, then level up to 30"): the level CURREXP + GAINED reaches, stopping at the
+// first that teaches one (a move past the GENERATION doesn't count, as MonTryLearningNewMove passes it over); its
+// current level when it doesn't reach the next
+static bool8 TeachesMoveAt(u16 species, u8 level)
+{
+    u32 i;
+    for (i = 0; gLevelUpLearnsets[species][i] != LEVEL_UP_END; i++)
+        if ((gLevelUpLearnsets[species][i] & LEVEL_UP_MOVE_LV) == LEVEL_UP_LV(level)
+         && MP_Gen_MoveAllowed(gLevelUpLearnsets[species][i] & LEVEL_UP_MOVE_ID))
+            return TRUE;
+    return FALSE;
+}
+
+u8 MP_LevelUpStop(struct Pokemon *mon, u32 currExp, u32 gained)
+{
+    u16 species = GetMonData(mon, MON_DATA_SPECIES, NULL);
+    u8 level = GetMonData(mon, MON_DATA_LEVEL, NULL), growth = gSpeciesInfo[species].growthRate;
+    u32 total = currExp + gained;
+    while (level < MAX_LEVEL && gExperienceTables[growth][level + 1] <= total)
+    {
+        level++;
+        if (TeachesMoveAt(species, level))
+            break;
+    }
+    return level;
+}
+
 u16 MonTryLearningNewMove(struct Pokemon *mon, bool8 firstMove)
 {
     u32 retVal = MOVE_NONE;

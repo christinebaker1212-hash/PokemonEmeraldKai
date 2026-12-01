@@ -1,0 +1,9 @@
+# A battle's EXP levels straight to the next level that teaches a move (the user, 2026-12-01: "a level 6 Pokemon that
+# learns a move at level 20 gaining x amount of EXP that would level it to 30 should level up to 20, learn the move,
+# then level up to 30"): TORCHIC Lv5 beating a Lv100 CHANSEY goes 5 -> 7 (FOCUS ENERGY) -> 10 (EMBER) -> 16 (PECK,
+# declined), never through the levels between
+MODE=1
+TMO=240
+ENV_A="MOEMON_DEBUG_PARTY=280:5"
+EXPECT_A=("exp: slot 0 grew to Lv7" "exp: slot 0 grew to Lv10" "exp: slot 0 grew to Lv16" "levelup skip done")
+UNEXPECT_A=("[crash]" "TIMEOUT" "grew to Lv6" "grew to Lv8" "grew to Lv9" "grew to Lv11" "grew to Lv12")

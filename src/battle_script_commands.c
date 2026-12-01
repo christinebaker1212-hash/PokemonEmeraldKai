@@ -3698,6 +3698,19 @@ static void MpCoopGiveMoveToBattleMons(u8 slot, u16 move)
         }
 }
 
+// Moemon Kai: a battle's EXP levels straight to the next level that teaches a move (pokemon.c MP_LevelUpStop): the
+// level before each EXP update, so every level gained still counts for friendship as Emerald's one at a time did
+static u8 sMpLevelBefore[PARTY_SIZE];
+
+static void MpGrewFriendship(u8 slot)
+{
+    u8 now = GetMonData(&gPlayerParty[slot], MON_DATA_LEVEL), n;
+    n = now > sMpLevelBefore[slot] ? now - sMpLevelBefore[slot] : 1;
+    while (n--)
+        AdjustFriendship(&gPlayerParty[slot], FRIENDSHIP_EVENT_GROW_LEVEL);
+    sMpLevelBefore[slot] = now;
+}
+
 static void MpCoopExpStep(void)
 {
     u8 slot, seat, size = MP_Coop_SeatSize();
@@ -3752,6 +3765,7 @@ static void MpCoopExpStep(void)
                 sMpBefore[slot][STAT_SPDEF] = GetMonData(mon, MON_DATA_SPDEF);
                 gActiveBattler = seat * 2;   // the player's own battler (link player i = battler 2i)
                 gBattleBufferB[gActiveBattler][0] = 0;
+                sMpLevelBefore[slot] = GetMonData(mon, MON_DATA_LEVEL);
                 sMpEmitBattler[slot] = gActiveBattler;
                 BtlController_EmitExpUpdate(B_COMM_TO_CONTROLLER, slot, sMpGain[slot]);
                 MarkBattlerForControllerExec(gActiveBattler);
@@ -3773,7 +3787,7 @@ static void MpCoopExpStep(void)
                 sMpGain[slot] = gBattleBufferB[b][2] | (gBattleBufferB[b][3] << 8);
                 sMpLeveled |= gBitTable[slot];
                 gLeveledUpInBattle |= gBitTable[slot];
-                AdjustFriendship(&gPlayerParty[slot], FRIENDSHIP_EVENT_GROW_LEVEL);
+                MpGrewFriendship(slot);   // (Moemon Kai: once a level, several at once too)
                 MpCoopUpdateBattleMon(slot);
             }
             else
@@ -4090,6 +4104,7 @@ static void Cmd_getexp(void)
                 gBattleResources->beforeLvlUp->stats[STAT_SPDEF] = GetMonData(&gPlayerParty[gBattleStruct->expGetterMonId], MON_DATA_SPDEF);
 
                 gActiveBattler = gBattleStruct->expGetterBattlerId;
+                sMpLevelBefore[gBattleStruct->expGetterMonId] = GetMonData(&gPlayerParty[gBattleStruct->expGetterMonId], MON_DATA_LEVEL);
                 BtlController_EmitExpUpdate(B_COMM_TO_CONTROLLER, gBattleStruct->expGetterMonId, gBattleMoveDamage);
                 MarkBattlerForControllerExec(gActiveBattler);
             }
@@ -4112,7 +4127,8 @@ static void Cmd_getexp(void)
                 gLeveledUpInBattle |= gBitTable[gBattleStruct->expGetterMonId];
                 gBattlescriptCurrInstr = BattleScript_LevelUp;
                 gBattleMoveDamage = (gBattleBufferB[gActiveBattler][2] | (gBattleBufferB[gActiveBattler][3] << 8));
-                AdjustFriendship(&gPlayerParty[gBattleStruct->expGetterMonId], FRIENDSHIP_EVENT_GROW_LEVEL);
+                MpGrewFriendship(gBattleStruct->expGetterMonId);   // (Moemon Kai: once a level, several at once too)
+                MPNet_Log("exp: slot %d grew to Lv%d", gBattleStruct->expGetterMonId, GetMonData(&gPlayerParty[gBattleStruct->expGetterMonId], MON_DATA_LEVEL));
 
                 // update battle mon structure after level up
                 if (gBattlerPartyIndexes[0] == gBattleStruct->expGetterMonId && gBattleMons[0].hp)
@@ -11262,14 +11278,15 @@ static void Cmd_handleballthrow(void)
     else
     {
         u32 odds;
-        u8 catchRate;
+        u16 catchRate;   // (Moemon Kai: a GREAT MARSH's / JOHTO's catch stage can take it past 255, as theirs did)
 
         if (gLastUsedItem == ITEM_SAFARI_BALL)
-            catchRate = gBattleStruct->safariCatchFactor * 1275 / 100;
+            catchRate = MP_Safari_CatchRate(gBattleMons[gBattlerTarget].species);   // Moemon Kai: the region's rules (mp_safari.c)
         else if (Orre_Shadow_Snaggable(gBattlerTarget))
             catchRate = Orre_Shadow_SnagRate(gBattlerTarget);   // Moemon Kai: Colosseum's Shadow table's own
         else
             catchRate = gSpeciesInfo[gBattleMons[gBattlerTarget].species].catchRate;
+        if (gLastUsedItem != ITEM_SAFARI_BALL)
         {
             u32 Unova_PassPower_Apply(u8 kind, u32 v);   // Moemon Kai: CAPTURE POWER (src/unova/u3d_entralink.c)
             catchRate = min(255, Unova_PassPower_Apply(10, catchRate));

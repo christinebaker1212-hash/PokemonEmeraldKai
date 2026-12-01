@@ -1805,7 +1805,9 @@ static void Task_GiveExpToMon(u8 taskId)
         u16 species = GetMonData(mon, MON_DATA_SPECIES);
         u8 level = GetMonData(mon, MON_DATA_LEVEL);
         u32 currExp = GetMonData(mon, MON_DATA_EXP);
-        u32 nextLvlExp = gExperienceTables[gSpeciesInfo[species].growthRate][level + 1];
+        // Moemon Kai: straight to the next level that teaches a move (pokemon.c MP_LevelUpStop)
+        u8 stop = MP_LevelUpStop(mon, currExp, gainedExp > 0 ? gainedExp : 0);
+        u32 nextLvlExp = gExperienceTables[gSpeciesInfo[species].growthRate][stop > level ? stop : level + 1];
 
         if (currExp + gainedExp >= nextLvlExp)
         {
@@ -1884,7 +1886,11 @@ static void Task_GiveExpWithExpBar(u8 taskId)
             level = GetMonData(&gPlayerParty[monId], MON_DATA_LEVEL);
             currExp = GetMonData(&gPlayerParty[monId], MON_DATA_EXP);
             species = GetMonData(&gPlayerParty[monId], MON_DATA_SPECIES);
-            expOnNextLvl = gExperienceTables[gSpeciesInfo[species].growthRate][level + 1];
+            {
+                // Moemon Kai: straight to the next level that teaches a move (pokemon.c MP_LevelUpStop)
+                u8 stop = MP_LevelUpStop(&gPlayerParty[monId], currExp, gainedExp > 0 ? gainedExp : 0);
+                expOnNextLvl = gExperienceTables[gSpeciesInfo[species].growthRate][stop > level ? stop : level + 1];
+            }
 
             if (currExp + gainedExp >= expOnNextLvl)
             {

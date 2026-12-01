@@ -448,6 +448,7 @@ void SetBattleMonMoveSlot(struct BattlePokemon *mon, u16 move, u8 slot);
 void GiveMonInitialMoveset(struct Pokemon *mon);
 void GiveBoxMonInitialMoveset(struct BoxPokemon *boxMon);
 u16 MonTryLearningNewMove(struct Pokemon *mon, bool8 firstMove);
+u8 MP_LevelUpStop(struct Pokemon *mon, u32 currExp, u32 gained);   // Moemon Kai: the level a battle's EXP takes it to at once
 void DeleteFirstMoveAndGiveMoveToMon(struct Pokemon *mon, u16 move);
 void DeleteFirstMoveAndGiveMoveToBoxMon(struct BoxPokemon *boxMon, u16 move);
 bool8 SpeciesCanEvolve(u16 species); // Moemon Kai

@@ -1,0 +1,13 @@
+pressuntil A field 5000
+mp godmode 1
+mp wild 113:100
+pressuntil A action 3000
+mp foehp 1
+wait 10
+press A 4
+wait 20
+press A 4
+mash B 1500 6
+mp partyhp
+log levelup skip done
+quit

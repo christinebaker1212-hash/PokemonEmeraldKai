@@ -2261,7 +2261,11 @@ void MP_Coop_MirrorExp(u8 battler, u8 monId, s16 gainedExp)
     if (species == SPECIES_NONE || level >= MAX_LEVEL)
         return;
     currExp = GetMonData(mon, MON_DATA_EXP);
-    nextLvlExp = gExperienceTables[gSpeciesInfo[species].growthRate][level + 1];
+    {
+        // Moemon Kai: as the controller did, straight to the next level that teaches a move (MP_LevelUpStop)
+        u8 stop = MP_LevelUpStop(mon, currExp, gainedExp > 0 ? gainedExp : 0);
+        nextLvlExp = gExperienceTables[gSpeciesInfo[species].growthRate][stop > level ? stop : level + 1];
+    }
     if (currExp + gainedExp >= nextLvlExp)
     {
         SetMonData(mon, MON_DATA_EXP, &nextLvlExp);
