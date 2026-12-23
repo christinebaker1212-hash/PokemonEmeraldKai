@@ -90,6 +90,7 @@ struct OrreMet
 #define MET_PURIFIED 8
 #define MET_SEEN 16      // it has stood on the field
 #define MAX_MET 200
+#define MAIL_MAGIC 0x3149414D   // "MAI1": the P·DA's mailbox (orre_mail.c), 32 bytes after its count
 #define MET_MAGIC 0x3154454D   // "MET1"
 static struct OrreMet sMet[MAX_MET];
 static u16 sMetCount;
@@ -190,6 +191,13 @@ void Orre_Shadow_SetState(u8 id, u8 value)
         Orre_SetFlag(data->flags[0], TRUE);
     if (data->flags[5])
         Orre_SetFlagValue(data->flags[5], value);
+}
+
+// ... as it was last set (darkPokemonGetFlag1C)
+u8 Orre_Shadow_State(u8 id)
+{
+    const struct OrreShadowMon *data = Orre_Shadow_Data(id);
+    return data != NULL && data->flags[5] ? Orre_FlagValue(data->flags[5]) : 0;
 }
 
 // ---- the records
@@ -1118,6 +1126,7 @@ void Orre_Shadow_Reset(void)
     sRecCount = 0;
     memset(sRecs, 0, sizeof(sRecs));
     sMetCount = 0;
+    Orre_Mail_Load(NULL, 0, FALSE);
     Orre_StoryReset();
 }
 
@@ -1149,7 +1158,12 @@ static bool8 LoadFrom(const char *path)
         u32 tail[2];
         if (fread(tail, sizeof(tail), 1, f) == 1 && tail[0] == MET_MAGIC && tail[1] <= MAX_MET
          && (tail[1] == 0 || fread(sMet, sizeof(sMet[0]), tail[1], f) == tail[1]))
+        {
+            u8 box[32];
             sMetCount = tail[1];
+            if (fread(tail, sizeof(tail), 1, f) == 1 && tail[0] == MAIL_MAGIC && fread(box, sizeof(box), 1, f) == 1)
+                Orre_Mail_Load(box, tail[1], TRUE);
+        }
     }
     fclose(f);
     if (!ok)
@@ -1214,6 +1228,16 @@ void Orre_Shadow_WriteSidecar(void)
     AwFile_Write(head, sizeof(head[0]) * 2, 1, f);
     if (sMetCount)
         AwFile_Write(sMet, sizeof(sMet[0]), sMetCount, f);
+    {
+        u8 box[32];
+        head[1] = Orre_Mail_State(box);
+        head[0] = MAIL_MAGIC;
+        if (head[1] != 0xFFFFFFFF)
+        {
+            AwFile_Write(head, sizeof(head[0]) * 2, 1, f);
+            AwFile_Write(box, sizeof(box), 1, f);
+        }
+    }
     AwFile_Close(f);
 }
 

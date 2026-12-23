@@ -480,7 +480,7 @@ enum
 // Natives that change nothing Kai shows yet, with what Colosseum's scripts expect back: sounds and music (until the
 // music is converted), the scene's own camera moves and modes (the field camera stays; shots play: o3d_cam.c),
 // models' and map objects' animations, lights, people's internal flags and walking speed, story gates (left open),
-// doors and elevators (the maps' own links), the P★DA's mail, the TV's channel
+// doors and elevators (the maps' own links), the TV's channel
 static const struct { u16 n; u8 ret; } sQuiet[] = {
     {130, 0},
     {38, 0}, {39, 0}, {48, 0}, {127, 0}, {147, 0},
@@ -489,7 +489,6 @@ static const struct { u16 n; u8 ret; } sQuiet[] = {
     {193, 1}, {221, 0}, {244, 0}, {70, 0}, {168, 0}, {231, 0},
     {63, 0}, {64, 0}, {76, 0}, {77, 0}, {151, 0}, {155, 1},
     {97, 0}, {197, 0}, {161, 0}, {162, 0}, {136, 0}, {144, 0},
-    {173, 0},
     {111, 0}, {49, 0}, {189, 0},
     {196, 0}, {166, 0},
     {225, 0}, {246, 0},   // (the party noted for a challenge's check; the save's continue point: Kai's save)
@@ -1403,6 +1402,7 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
         if (Native(t, N_SHADOW_OPEN_COUNT, a, 0))
             Orre_StoneShimmer();
         return 0;
+    case 173: Orre_Mail_Send(ARG(0).u); return 0;   // mailMainSendByScrpt
     case 243: Orre_Shadow_SetState(ARG(0).u, ARG(1).u); return 0;   // std243_shadowPokemonSetState
     case 236: return Orre_CourseRun();   // the coupons earned on this run, and in its last area
     case 239: return Orre_CourseEarned((Orre_FlagValue(FLAG_COURSE_WINS) + 1) / 10);
@@ -1907,6 +1907,7 @@ void Orre_Vm_Frame(void)
     if (gPaletteFade.active)
         return;   // (the field comes back: the scripts wait until it's there, as Colosseum's fades do)
     TryHold();
+    Orre_Mail_Frame();
     KeepGates();
     Orre_Treasure_Frame();
     if (sRoom)

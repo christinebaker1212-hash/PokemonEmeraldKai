@@ -14,6 +14,7 @@
 #include "event_object_movement.h"
 #include "event_object_lock.h"
 #include "event_scripts.h"
+#include "orre.h"   // Moemon Kai: ORRE's P·DA
 #include "fieldmap.h"
 #include "field_effect.h"
 #include "field_player_avatar.h"
@@ -73,6 +74,7 @@ enum
     MENU_ACTION_COOP,
     MENU_ACTION_GARDEN,   // Moemon Co-op: quick travel to the MOéMON GARDEN
     MENU_ACTION_POKEGEAR,   // Moemon Kai: JOHTO's POKéGEAR (mp_pokegear.c)
+    MENU_ACTION_PDA,        // Moemon Kai: ORRE's P·DA (src/orre/orre_mail.c)
     MENU_ACTION_CGEAR,      // Moemon Kai: UNOVA's C-GEAR (src/unova/u3d_screen.c)
 };
 
@@ -109,7 +111,9 @@ static bool8 StartMenuPokeNavCallback(void);
 static bool8 StartMenuPokegearCallback(void);
 static const u8 sText_MenuPokegear[] = _("POKéGEAR");
 static bool8 StartMenuCGearCallback(void);
+static bool8 StartMenuPdaCallback(void);
 static const u8 sText_MenuCGear[] = _("C-GEAR");
+static const u8 sText_MenuPda[] = _("P·DA");
 static bool8 StartMenuPlayerNameCallback(void);
 static bool8 StartMenuSaveCallback(void);
 static bool8 StartMenuOptionCallback(void);
@@ -205,6 +209,7 @@ static const struct MenuAction sStartMenuItems[] =
     [MENU_ACTION_BAG]             = {gText_MenuBag,     {.u8_void = StartMenuBagCallback}},
     [MENU_ACTION_POKENAV]         = {gText_MenuPokenav, {.u8_void = StartMenuPokeNavCallback}},
     [MENU_ACTION_POKEGEAR]        = {sText_MenuPokegear, {.u8_void = StartMenuPokegearCallback}},
+    [MENU_ACTION_PDA]             = {sText_MenuPda, {.u8_void = StartMenuPdaCallback}},
     [MENU_ACTION_CGEAR]           = {sText_MenuCGear, {.u8_void = StartMenuCGearCallback}},
     [MENU_ACTION_PLAYER]          = {gText_MenuPlayer,  {.u8_void = StartMenuPlayerNameCallback}},
     [MENU_ACTION_SAVE]            = {gText_MenuSave,    {.u8_void = StartMenuSaveCallback}},
@@ -388,6 +393,10 @@ static void BuildNormalStartMenu(void)
         if (MP_Region_Current() == REGION_UNOVA && U3D_Vm_HasCGear())
             AddStartMenuAction(MENU_ACTION_CGEAR);
     }
+
+    // Moemon Kai: ORRE's P·DA, on START there (Colosseum's e-mail: src/orre/orre_mail.c)
+    if (Orre_Mail_HasPda())
+        AddStartMenuAction(MENU_ACTION_PDA);
 
     AddStartMenuAction(MENU_ACTION_PLAYER);
     if (!QzBugContest_Active())   // Moemon Kai: no saving with the party kept aside for the Bug-Catching Contest
@@ -799,6 +808,16 @@ static bool8 StartMenuPokegearCallback(void)
         return TRUE;
     }
     return FALSE;
+}
+
+// Moemon Kai: the P·DA's e-mail over the field once the menu is closed (src/orre/orre_mail.c)
+static bool8 StartMenuPdaCallback(void)
+{
+    extern const u8 Orre_EventScript_Pda[];
+    RemoveExtraStartMenuWindows();
+    HideStartMenu();
+    ScriptContext_SetupScript(Orre_EventScript_Pda);
+    return TRUE;
 }
 
 // Moemon Kai: the C-GEAR over the field once the menu is closed (src/unova/u3d_screen.c)

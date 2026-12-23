@@ -103,6 +103,7 @@ void Orre_Shadow_StatesToStory(void);           // (a scene's story put back aft
 bool8 Orre_Shadow_IsSnagged(u8 id);
 u8 Orre_Shadow_CountOf(u8 what);                // of Colosseum's 48: 0 snagged so far, 1 purified
 void Orre_Shadow_SetState(u8 id, u8 value);     // std243_shadowPokemonSetState: listed, and what's known of where it is
+u8 Orre_Shadow_State(u8 id);
 const u8 *Orre_Shadow_ItemRefusal(struct Pokemon *mon);   // in battle, in HYPER MODE: its words (NULL: it takes the item)
 const u8 *Orre_Shadow_BreakFree(u8 shakes);     // a snag that failed: Colosseum's words (NULL: not a snag)
 u8 Orre_Shadow_BattleCommand(u8 mode);          // the battle script's ORRE modes (constants/battle_gen4.h ORRE_*)

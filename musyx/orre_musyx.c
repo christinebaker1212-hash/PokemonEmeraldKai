@@ -300,6 +300,13 @@ uint32_t OrreSound_Bgm(void)
     return s.ok && s.seq[1] != SND_SEQ_ERROR_ID ? s.bgm[1] : 0;
 }
 
+uint32_t OrreSound_Ambient(uint32_t *volume)
+{
+    int on = s.ok && s.seq[0] != SND_SEQ_ERROR_ID;
+    *volume = on ? s.bgmVolume[0] : 0;
+    return on ? s.bgm[0] : 0;
+}
+
 void OrreSound_Silence(void)
 {
     uint32_t i;

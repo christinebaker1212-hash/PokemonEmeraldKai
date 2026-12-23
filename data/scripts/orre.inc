@@ -72,6 +72,13 @@ Orre_EventScript_VmStaffRoll:
 	waitstate
 	end
 
+Orre_EventScript_Pda::   @ (START > P·DA: src/orre/orre_mail.c)
+	lockall
+	special Orre_Mail_Open
+	waitstate
+	releaseall
+	end
+
 Orre_EventScript_Ended::
 	lockall
 	special Orre_VmEnded

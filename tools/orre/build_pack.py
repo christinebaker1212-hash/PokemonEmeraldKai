@@ -344,6 +344,7 @@ def build(src, out):
     tex_list = []
     maps = []
     seen = {}
+    import mail
     import ride
     import tv
     tv_sets = {room: {r[1] for r in rows} for room, (_n, rows) in tv.tables(src).items()}
@@ -466,6 +467,9 @@ def build(src, out):
     for name, pic in sorted(tv.pictures(src).items()):
         data = pic.tobytes()
         files.append(("tv/%s.bin" % name, data, zlib.compress(data, 9)))
+    # the P*DA's e-mails and their photos (tools/orre/mail.py)
+    for name, data in mail.files(src):
+        files.append((name, data, zlib.compress(data, 9)))
     # the bike ride between places (tools/orre/ride.py)
     data = ride.scene(src)
     files.append(("ride/scene.bin", data, zlib.compress(data, 9)))

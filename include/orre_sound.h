@@ -19,6 +19,7 @@ void OrreSound_MasterVolume(uint32_t volume, uint32_t fadeMs);   // (a room's qu
 void OrreSound_Duck(float level);                         // all of it at LEVEL (1 full): a catch's jingle over a battle's song
 void OrreSound_Loud(int on);                             // a scene or a battle is on: no room's quiet
 uint32_t OrreSound_Bgm(void);                            // (the song playing: its id, 0 none)
+uint32_t OrreSound_Ambient(uint32_t *volume);            // (the second song playing: its id, 0 none)
 void OrreSound_Silence(void);                            // (leaving ORRE: everything off)
 // the game's audio frame (stereo float, COUNT floats at RATE Hz): ORRE's sound added while ON, else held as it is
 void OrreSound_Mix(float *buffer, int32_t count, int32_t rate, int on);

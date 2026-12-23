@@ -6512,6 +6512,8 @@ void MP_TestCommand(const char *cmd, const char *arg)
         else if (sscanf(name, "%x", &id) == 1)
             printf("[test] orrecam %08X: %s\n", id, O3D_CamPlayId(id, frame, FALSE) ? "playing" : "none");
     }
+    else if (strcmp(cmd, "orremail") == 0)   // orremail N|all|open : the P·DA's e-mail (src/orre/orre_mail.c)
+        Orre_Mail_Debug(arg);
     else if (strcmp(cmd, "orreride") == 0)
     {
         // orreride east|west [PLACE] : the bike ride between ORRE's places, on any map (src/orre/orre_ride.c)

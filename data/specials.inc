@@ -819,6 +819,7 @@ gSpecials::
 	def_special Orre_VmName   @ Moemon Kai: ORRE: the partner's name (Colosseum's menuNameEntryOpen)
 	def_special Orre_VmTouch
 	def_special Orre_VmTreasure   @ Moemon Kai: ORRE: a treasure opened (src/orre/orre_seq.inc.c)
+	def_special Orre_Mail_Open   @ Moemon Kai: ORRE: the P·DA's e-mail (src/orre/orre_mail.c), waitstate
 	def_special Orre_Opening   @ Moemon Kai: ORRE's opening (src/orre/orre_opening.c), waitstate
 	def_special Orre_OpeningNeeded
 	def_special MP_RegionKeyItemsStay   @ Moemon Kai: customs, a region's own KEY ITEMS stay (src/mp/mp_regionitems.c)

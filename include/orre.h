@@ -149,6 +149,16 @@ u16 Orre_VmHolding(void);          // (specialvar) a scene still holds the playe
 void Orre_VmBattleDone(void);      // (orre_battle.c) its battle is over
 bool8 Orre_Vm_Debug(u16 bank, u16 func, const u32 *args);
 
+// The P·DA's e-mail (src/orre/orre_mail.c)
+void Orre_Mail_Send(u32 id);
+void Orre_Mail_Frame(void);
+u8 Orre_Mail_Unread(void);
+bool8 Orre_Mail_HasPda(void);
+void Orre_Mail_Open(void);
+u32 Orre_Mail_State(u8 *out);
+void Orre_Mail_Load(const u8 *in, u32 count, bool8 known);
+void Orre_Mail_Debug(const char *arg);
+
 // The treasures (src/orre/orre_treasure.c)
 void Orre_Treasure_RoomEntered(u16 room);
 void Orre_Treasure_Clear(void);
