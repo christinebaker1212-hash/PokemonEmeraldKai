@@ -15,8 +15,7 @@ extern u8 gOrrePurifiedSlot;   // party_menu.c
 
 static void SeqEnd(struct Thread *t)
 {
-    if (!IsFieldMessageBoxHidden())
-        HideFieldMessageBox();
+    HideMessage();
     t->seq = SEQ_NONE;
     if (t->bank == NULL)
         Finish(t);

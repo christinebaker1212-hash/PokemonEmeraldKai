@@ -555,6 +555,16 @@ void MP_Shop_Coupons(const u16 *items, const u32 *prices);   // (shop.c)
 extern const u8 gText_Cancel[];
 
 u32 MP_TextPrinterDebug(u8 id);
+// The box a message left on the screen (IsFieldMessageBoxHidden is TRUE again as soon as its words are printed: a scene
+// that closed its last message kept the box over EVICE's helicopter and HO-OH's flight)
+static bool8 sBoxUp;
+static void HideMessage(void)
+{
+    if (sBoxUp || !IsFieldMessageBoxHidden())
+        HideFieldMessageBox();
+    sBoxUp = FALSE;
+}
+
 static void ShowMessage(struct Thread *t, u32 msg, bool8 key)
 {
     static u8 sPlaceholder[6];
@@ -564,6 +574,7 @@ static void ShowMessage(struct Thread *t, u32 msg, bool8 key)
         HideFieldMessageBox();
     Orre_TextPlaceholder(sPlaceholder, msg);
     ShowFieldMessage(sPlaceholder);
+    sBoxUp = TRUE;
     t->message = msg;
     t->wait = key ? W_MESSAGE_KEY : W_MESSAGE;
     MPNet_Log("orre vm: message %u", msg);
@@ -1242,8 +1253,7 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
         Orre_Npc_TalkEnd(ARG(0).u, ARG(1).u);
         // fall through
     case N_WIN_CLOSE:
-        if (!IsFieldMessageBoxHidden())
-            HideFieldMessageBox();
+        HideMessage();
         return 0;
     case N_YESNO:
         DisplayYesNoMenuDefaultYes();
@@ -1939,8 +1949,7 @@ static void Poll(struct Thread *t)
         {
             if (t->newsLen == 2)
                 TvByStory();
-            if (!IsFieldMessageBoxHidden())
-                HideFieldMessageBox();
+            HideMessage();
             t->newsLen = t->newsAt = 0;
             t->wait = W_NONE;
             if (t->newsHeld)
@@ -2205,6 +2214,7 @@ void Orre_Vm_Stop(void)
         sThreads[i].state = T_FREE;
     sHolder = NULL;
     sHoldPending = FALSE;
+    sBoxUp = FALSE;
     HoldLock();
     if (sRoom)
     {
