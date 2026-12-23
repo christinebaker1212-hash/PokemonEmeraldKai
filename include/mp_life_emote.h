@@ -35,6 +35,7 @@ void MP_LifeEmote_Show(u8 slot, u8 icon);
 u8 MP_LifeEmote_Current(u8 slot);
 u8 MP_LifeEmote_Seq(u8 slot);
 void MP_LifeEmote_Place(u8 slot, bool8 visible, s16 x, s16 top, u8 subpriority);
+void MP_LifeEmote_SetShadow(u8 slot, bool8 shadow);   // Moemon Kai: a Shadow Pokémon's: dark, its edge purple
 void MP_LifeEmote_HideAll(void);
 
 #endif // GUARD_MP_LIFE_EMOTE_H

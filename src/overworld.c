@@ -1649,6 +1649,10 @@ static void OverworldBasic(void)
     MP_Piggy_Update();    // Moemon Co-op: riding piggyback
     MP_Emote_Update();
     MP_PokeRadar_Update(); // Moemon Kai: the POKé RADAR's shaking grass (mp_pokeradar.c)
+    {
+        void Orre_FieldAura_Update(void);
+        Orre_FieldAura_Update();   // Moemon Kai: the smoke round Shadow Pokémon on the map (src/orre/orre_field_aura.c)
+    }
     MP_Shadow_Update();   // Moemon Kai: shadows under people and POKéMON (mp_shadow.c)
     BuildOamBuffer();
     UpdatePaletteFade();

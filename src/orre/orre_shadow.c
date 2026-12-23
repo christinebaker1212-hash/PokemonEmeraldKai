@@ -19,6 +19,7 @@
 #include "pokemon.h"
 #include "orre.h"
 #include "orre_shadow.h"
+#include "orre_shadow_life.h"
 #include "mp_garden.h"
 #include "mp_region.h"
 #include "battle.h"
@@ -266,6 +267,7 @@ void Orre_Shadow_Purified(struct Pokemon *mon)
     MPNet_Log("shadow: Shadow %u purified", r->id);
     MetFlag(r->id, MET_SNAGGED | MET_PURIFIED);
     *r = sRecs[--sRecCount];
+    Orre_ShadowLife_Purified(mon);   // (its JOURNAL)
 }
 
 // ---- the heart gauge
@@ -294,6 +296,24 @@ static u8 LevelOf(const struct OrreShadowRec *r)
 u8 Orre_Shadow_Level(struct Pokemon *mon)
 {
     return LevelOf(RecOf(mon));
+}
+
+u8 Orre_Shadow_LevelKey(u32 otId, u32 personality)
+{
+    u32 i;
+    for (i = 0; i < sRecCount; i++)
+        if (sRecs[i].personality == personality && sRecs[i].otId == otId)
+            return LevelOf(&sRecs[i]);
+    return ORRE_SHADOW_NONE;
+}
+
+bool8 Orre_Shadow_IsLifeKey(u32 key)
+{
+    u32 i;
+    for (i = 0; i < sRecCount; i++)
+        if (MP_Life_MonKey(sRecs[i].personality, sRecs[i].otId) == key)
+            return TRUE;
+    return FALSE;
 }
 
 s32 Orre_Shadow_Dp(struct Pokemon *mon)

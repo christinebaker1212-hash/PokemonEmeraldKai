@@ -12,6 +12,7 @@
 #include "mp.h"
 #include "mp_life.h"
 #include "mp_life_emote.h"
+#include "orre_shadow_life.h"
 #include "mp_life_field.h"
 #include "mp_garden.h"
 #include "berry.h"
@@ -160,12 +161,15 @@ static bool8 IsRepeat(u8 verb)
     return repeat;
 }
 
+static bool8 sGoodMoment;   // this interaction was a moment to remember (OwnerBond's meaningful)
+
 static void OwnerBond(struct MpLifeRec *rec, s8 trust, s8 affection, bool8 meaningful)
 {
     u32 me = MP_Life_MonKey(rec->personality, rec->otId);
     u32 now = MP_Life_PlayMinutes();
     if (meaningful)
     {
+        sGoodMoment = TRUE;
         MP_Life_BondShare(me, MP_Life_LocalTrainerKey(), 1, trust, affection, 0, 0);
     }
     else if (now - sI.lastOrdinaryBond >= 10 || sI.lastOrdinaryBond == 0)
@@ -278,6 +282,14 @@ static const u8 *DoVerb(struct Pokemon *mon, struct MpLifeRec *rec, u8 verb)
         {
             React(LIFE_EMOTE_NONE, LIFE_POSE_SIT, 40);
             return sText_Talk_Aloof;
+        }
+        {
+            const u8 *shadow = Orre_ShadowLife_Talk(rec);   // Moemon Kai: a Shadow Pokémon's heart
+            if (shadow)
+            {
+                React(LIFE_EMOTE_DOTS, LIFE_POSE_SIT, 60);
+                return shadow;
+            }
         }
         React(rec->mood > 30 ? LIFE_EMOTE_NOTE : LIFE_EMOTE_CALM, LIFE_POSE_NOD, 60);   // nods along
         return rec->mood > 30 ? sText_Talk_Happy : sText_Talk_Default;
@@ -490,6 +502,7 @@ static void ShowResult(u8 taskId, s8 verb)
     struct Pokemon *mon = FollowerMon();
     struct MpLifeRec *rec = mon ? MP_Life_Get(&mon->box, TRUE) : NULL;
     const u8 *text;
+    bool8 snapped = FALSE;
     if (mon == NULL || rec == NULL || verb < 0)
     {
         UnlockPlayerFieldControls();
@@ -501,12 +514,17 @@ static void ShowResult(u8 taskId, s8 verb)
     StringGet_Nickname(gStringVar1);
     if (verb == LIFE_VERB_WATCH + 64)
         text = sText_Talk_Asleep, React(LIFE_EMOTE_ZZZ, LIFE_POSE_NONE, 0);
+    else if ((text = Orre_ShadowLife_Refuses(rec, verb, &snapped)) != NULL)   // Moemon Kai: a Shadow Pokémon's dark moods
+        React(snapped ? LIFE_EMOTE_ANGRY : LIFE_EMOTE_DOTS, snapped ? LIFE_POSE_HURT : LIFE_POSE_SIT, snapped ? 90 : 60);
     else if (verb == LIFE_VERBS)          // SIT WITH
         text = DoSitWith(rec);
     else if (verb == LIFE_VERB_KEEPSAKE)
         text = DoKeepsake(mon, rec);
     else
         text = DoVerb(mon, rec, verb);
+    if (sGoodMoment)
+        Orre_ShadowLife_GoodMoment(mon, rec, verb);   // (one that reached a Shadow Pokémon's heart)
+    sGoodMoment = FALSE;
     MPNet_Log("life interact: verb %d", verb);
     StringExpandPlaceholders(gStringVar4, text);
     // a cry, softly, for the warm answers
@@ -708,7 +726,8 @@ bool8 MP_Life_PhoneVerb(struct BoxPokemon *box, u8 verb, u16 item, u8 *out)
     {
         MP_Life_Feel(rec, rec->cur[LIFE_WARM] >= 100 ? EMO_AFFECTION : EMO_CALM, 15);
         OwnerBond(rec, 1, rec->cur[LIFE_WARM] >= 100 ? 1 : 0, FALSE);
-        line = rec->cur[LIFE_WARM] < 80 ? sText_Pet_Aloof : sPetPhone;
+        line = rec->cur[LIFE_WARM] < 80 || Orre_ShadowLife_Strength(rec) ? sText_Pet_Aloof : sPetPhone;
+        sGoodMoment = FALSE;
     }
     else
     {

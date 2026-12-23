@@ -15,12 +15,20 @@
 #include "constants/rgb.h"
 
 #define TAG_LIFE_EMOTE_PAL 0x5720
+#define TAG_LIFE_EMOTE_SHADOW_PAL 0x5721
 #define EMOTE_TIME 90
 
 // 0 clear, 1 outline, 2 fill, 3 dark, 4 red, 5 blue, 6 yellow, 7 white
 static const u16 sPalette[16] = {
     RGB(31, 0, 31), RGB(22, 8, 14), RGB(31, 29, 30), RGB(8, 4, 6), RGB(28, 8, 12),
     RGB(8, 16, 28), RGB(30, 24, 6), RGB(31, 31, 31), RGB(14, 22, 10), RGB(31, 20, 24),
+};
+
+// Moemon Kai: a Shadow Pokémon's bubbles (docs/SHADOW_POKEMON.md "In the A-Life"): the same shapes, dark with a purple
+// edge, their icons lit so they read on it
+static const u16 sShadowPalette[16] = {
+    RGB(31, 0, 31), RGB(19, 7, 28), RGB(6, 3, 11), RGB(25, 21, 30), RGB(29, 7, 14),
+    RGB(13, 17, 31), RGB(29, 22, 9), RGB(31, 31, 31), RGB(14, 21, 13), RGB(27, 15, 26),
 };
 
 // 9x9 icons ('.' clear, '#' dark, 'r' red, 'b' blue, 'y' yellow, 'w' white, 'g' green, 'p' pink)
@@ -84,6 +92,7 @@ struct EmoteSlot
     u8 spriteId;
     u8 icon;
     u16 timer;
+    bool8 shadow;   // Moemon Kai: a Shadow Pokémon's
     u8 seq;         // counts emotes (sent to friends: a change shows it there)
 };
 static struct EmoteSlot sSlots[LIFE_EMOTE_SLOTS];
@@ -203,6 +212,15 @@ void MP_LifeEmote_Show(u8 slot, u8 icon)
     MPNet_Log("life emote: slot %u icon %u", slot, icon);
 }
 
+void MP_LifeEmote_SetShadow(u8 slot, bool8 shadow)
+{
+    InitIfNeeded();
+    if (slot >= LIFE_EMOTE_SLOTS || sSlots[slot].shadow == shadow)
+        return;
+    Destroy(&sSlots[slot]);   // (made again in the other colours)
+    sSlots[slot].shadow = shadow;
+}
+
 u8 MP_LifeEmote_Seq(u8 slot)
 {
     InitIfNeeded();
@@ -222,10 +240,12 @@ void MP_LifeEmote_Place(u8 slot, bool8 visible, s16 x, s16 top, u8 subpriority)
     struct EmoteSlot *s;
     struct Sprite *sp;
     static struct SpriteTemplate tmpl;
+    u16 tag;
     InitIfNeeded();
     if (slot >= LIFE_EMOTE_SLOTS)
         return;
     s = &sSlots[slot];
+    tag = s->shadow ? TAG_LIFE_EMOTE_SHADOW_PAL : TAG_LIFE_EMOTE_PAL;
     if (s->timer)
         s->timer--;
     if (!visible || s->timer == 0)
@@ -235,11 +255,11 @@ void MP_LifeEmote_Place(u8 slot, bool8 visible, s16 x, s16 top, u8 subpriority)
     }
     if (!SpriteIsOurs(s))
     {
-        u8 pal = IndexOfSpritePaletteTag(TAG_LIFE_EMOTE_PAL);
-        if (pal == 0xFF && MP_AllocCoopPalette(TAG_LIFE_EMOTE_PAL, sPalette) == 0xFF)
+        u8 pal = IndexOfSpritePaletteTag(tag);
+        if (pal == 0xFF && MP_AllocCoopPalette(tag, s->shadow ? sShadowPalette : sPalette) == 0xFF)
             return;
         tmpl.tileTag = TAG_NONE;
-        tmpl.paletteTag = TAG_LIFE_EMOTE_PAL;
+        tmpl.paletteTag = tag;
         tmpl.oam = &sOam;
         tmpl.anims = sAnims;
         tmpl.images = sImages;
@@ -256,7 +276,7 @@ void MP_LifeEmote_Place(u8 slot, bool8 visible, s16 x, s16 top, u8 subpriority)
     }
     sp = &gSprites[s->spriteId];
     {
-        u8 pal = IndexOfSpritePaletteTag(TAG_LIFE_EMOTE_PAL);
+        u8 pal = IndexOfSpritePaletteTag(tag);
         if (pal == 0xFF)
         {
             Destroy(s);

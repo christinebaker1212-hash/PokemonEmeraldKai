@@ -114,6 +114,9 @@ enum
     MEM_FAMILY,         // met its family (who: parent / hatchling)
     MEM_GARDEN,         // first time in the Garden
     MEM_WALK,           // came home from a walk with the phone (param: steps / 100)
+    MEM_SHADOW_HURT,    // a Shadow Pokémon was mean to it (who; param: the day it happened): it forgives in time
+    MEM_PURIFIED,       // the door to its heart was opened (it was a Shadow Pokémon)
+    MEM_REACHED,        // a good moment that reached it through the dark (param: LIFE_VERB_*)
     MEM_KINDS
 };
 

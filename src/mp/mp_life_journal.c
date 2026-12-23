@@ -170,6 +170,9 @@ static const u8 sTxt_FamilySong[] = _("Hums a song its family sings.");
 static const u8 sTxt_FamilyGreeting[] = _("Greets you the way its family does.");
 static const u8 sTxt_GardenMem[] = _("Saw the GARDEN for the first time.");
 static const u8 sTxt_WalkMem[] = _("Went on a walk with {STR_VAR_1}: {STR_VAR_3} steps.");
+static const u8 sTxt_ShadowHurt[] = _("{STR_VAR_3} was mean to it, but it understands.");
+static const u8 sTxt_Purified[] = _("The door to its heart opened. The dark is gone.");
+static const u8 sTxt_Reached[] = _("{STR_VAR_1}'s kindness reached it through the dark.");
 static const u8 sTxt_FavDecor[] = _("Loves the {STR_VAR_3} in the GARDEN.");
 
 static const u8 sTxt_Likes[] = _("Loves {STR_VAR_3} food.");
@@ -345,6 +348,9 @@ static void AddMemory(struct Builder *bd, u8 slot)
         ConvertIntToDecimalStringN(extra, (u32)m->param * 100, STR_CONV_MODE_LEFT_ALIGN, 7);
         tmpl = sTxt_WalkMem;
         break;
+    case MEM_SHADOW_HURT: StringCopy(extra, who); tmpl = sTxt_ShadowHurt; break;
+    case MEM_PURIFIED: tmpl = sTxt_Purified; break;
+    case MEM_REACHED: tmpl = sTxt_Reached; break;
     }
     if (tmpl)
         Add(bd, fact, tmpl, m->place, extra);

@@ -20,6 +20,7 @@
 #include "mp.h"
 #include "mp_life.h"
 #include "mp_life_emote.h"
+#include "orre_shadow_life.h"
 #include "mp_life_field.h"
 #include "mp_life_social.h"
 #include "mp_garden.h"
@@ -658,6 +659,8 @@ static u8 Answer(struct MpLifeRec *rec, u8 from, u8 verb, u16 item, bool8 asleep
         return ANS_ASLEEP;
     if (verb < LIFE_VERBS && (rec->boundaries & (1 << verb)))
         return ANS_SIDESTEP;   // a boundary: no mark on the bond
+    if (Orre_ShadowLife_Way(rec) != SHADOW_WAY_NONE)
+        return ANS_SIDESTEP;   // Moemon Kai: a Shadow Pokémon turns them away
     if (shy && (verb == LIFE_VERB_PET || verb == LIFE_VERB_GROOM || verb == LIFE_VERB_PLAY))
     {
         MP_Life_BondNudge(me, tk, BOND_FAMILIAR, 2, 255);

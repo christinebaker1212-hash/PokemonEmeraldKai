@@ -13,6 +13,7 @@
 #include "mp.h"
 #include "mp_life.h"
 #include "mp_life_emote.h"
+#include "orre_shadow_life.h"
 #include "mp_life_field.h"
 #include "mp_life_social.h"
 #include "mp_garden.h"
@@ -399,6 +400,45 @@ static bool8 PlanTypeNeed(struct MpLifeRec *rec, u8 tneed)
 static u8 sForceAct = 0xFF;
 static struct { s16 x, y, fx, fy; u8 emote, pose; bool8 valid; } sMingle;   // where a meeting would be (ChooseActivity)   // mp life act N (tests): this activity next, if it can
 
+// Moemon Kai: a Shadow Pokémon's dark moods while its Trainer stands still (orre_shadow_life.c: its traits, the odds)
+static bool8 ShadowActivity(struct MpLifeRec *rec)
+{
+    struct ObjectEvent *owner = &gObjectEvents[gPlayerAvatar.objectEventId];
+    u8 way = Orre_ShadowLife_Way(rec), emote = Orre_ShadowLife_Emote(way), dir;
+    s16 x, y, fx, fy, hx, hy;
+    if (way == SHADOW_WAY_NONE || !MP_Follower_LocalPos(&hx, &hy, &dir))
+        return FALSE;
+    switch (way)
+    {
+    case SHADOW_WAY_CLINGY:
+        if (!FindTile(Test_ByOwner, 1, &x, &y, &fx, &fy))
+            return FALSE;
+        Plan(LIFE_ACT_COMPANY, x, y, owner->currentCoords.x, owner->currentCoords.y, 60 * 6, LIFE_POSE_PULL, emote);
+        break;
+    case SHADOW_WAY_SELFISH:    // this spot is its own
+        Plan(LIFE_ACT_QUIET, hx, hy, 0x7FFF, 0, 60 * 7, LIFE_POSE_SIT, emote);
+        break;
+    case SHADOW_WAY_ANNOYED:
+        if (!FindTile(Test_Apart, 4, &x, &y, &fx, &fy))
+            return FALSE;
+        Plan(LIFE_ACT_QUIET, x, y, 0x7FFF, 0, 60 * 7, LIFE_POSE_SIT, emote);
+        break;
+    case SHADOW_WAY_HATEFUL:    // glares at whoever is there (its Trainer, with nobody else around)
+    case SHADOW_WAY_MEAN:       // ... or squares up to them
+        if (!FindTile(Test_ByObject, 4, &x, &y, &fx, &fy))
+            x = hx, y = hy, fx = owner->currentCoords.x, fy = owner->currentCoords.y;
+        else if (way == SHADOW_WAY_HATEFUL)
+            x = hx, y = hy;     // (from where it is)
+        Plan(LIFE_ACT_LOOK, x, y, fx, fy, way == SHADOW_WAY_MEAN ? 90 : 60 * 5, way == SHADOW_WAY_MEAN ? LIFE_POSE_SPAR : LIFE_POSE_NONE, emote);
+        break;
+    default:                    // HYPER MODE's echo: it lashes out at the air
+        Plan(LIFE_ACT_LOOK, hx, hy, 0x7FFF, 0, 150, LIFE_POSE_CHARGE, emote);
+        break;
+    }
+    MPNet_Log("life field: Shadow, way %u", way);
+    return TRUE;
+}
+
 static void ChooseActivity(struct MpLifeRec *rec)
 {
     u16 score[LIFE_ACT_COUNT] = {0};
@@ -409,6 +449,8 @@ static void ChooseActivity(struct MpLifeRec *rec)
     bool8 haveInvestigate, haveForage, haveNap, haveCompany, haveQuiet, haveHint;
     struct ObjectEvent *owner = &gObjectEvents[gPlayerAvatar.objectEventId];
 
+    if (ShadowActivity(rec))
+        return;
     haveInvestigate = FindTile(Test_ByObject, 4, &x, &y, &fx, &fy) || FindTile(Test_Grass, 3, &x, &y, &fx, &fy)
                    || FindTile(Test_ByWater, 3, &x, &y, &fx, &fy);
     haveForage = !Indoors() && (FindTile(Test_Grass, 4, &x, &y, &fx, &fy) || (Outdoors() && FindTile(Test_Any, 2, &x, &y, &fx, &fy)));

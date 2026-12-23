@@ -22,6 +22,7 @@
 #include "mp_life.h"
 #include "mp_life_battle.h"
 #include "mp_life_emote.h"
+#include "orre_shadow.h"
 #include "mp_life_sound.h"
 #include "battle.h"
 #include "battle_anim.h"
@@ -253,6 +254,7 @@ static void PlaceEmotes(void)
             continue;
         }
         // at the top corner of the sprite away from the screen's edge
+        MP_LifeEmote_SetShadow(LIFE_EMOTE_SLOT_BATTLER(b), Orre_Shadow_IsKey(gBattleMons[b].otId, gBattleMons[b].personality));
         MP_LifeEmote_Place(LIFE_EMOTE_SLOT_BATTLER(b), TRUE, sp->x + sp->x2 + 18, sp->y + sp->y2 - 22, 1);
     }
 }

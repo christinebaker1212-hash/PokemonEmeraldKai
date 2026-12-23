@@ -25,6 +25,7 @@ enum
     GA_REACT,       // going to see a friend's new body (an evolution)
     GA_SONG,        // a family song
     GA_FARM,        // work on the BERRY farm, by its nature (mp_farm.c FARM_WORK_*)
+    GA_SHADOW,      // Moemon Kai: a Shadow Pokémon's dark moods (orre_shadow_life.h SHADOW_WAY_*)
     GA_COUNT
 };
 

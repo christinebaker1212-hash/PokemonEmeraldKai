@@ -20,6 +20,7 @@
 #include "mp.h"
 #include "mp_region.h"
 #include "mp_life.h"
+#include "orre_shadow_life.h"
 #include "daycare.h"
 #include "event_data.h"
 #include "main.h"
@@ -720,6 +721,7 @@ void MP_Life_Feel(struct MpLifeRec *rec, u8 emotion, u8 amount)
 {
     if (rec == NULL || emotion >= LIFE_EMOTIONS)
         return;
+    amount = Orre_ShadowLife_Feeling(rec, emotion, amount);   // Moemon Kai: a Shadow Pokémon's heart (orre_shadow_life.c)
     rec->emo[emotion] = Clamp100(rec->emo[emotion] + amount);
     // strong feelings push calm aside (and calm softens the rest)
     if (emotion == EMO_CALM)
@@ -907,6 +909,7 @@ static const u8 sMemFeeling[MEM_KINDS] = {
     [MEM_FED] = EMO_JOY, [MEM_PLAYED] = EMO_JOY, [MEM_PRAISED] = EMO_PRIDE, [MEM_REUNION] = EMO_JOY,
     [MEM_KEEPSAKE] = EMO_AFFECTION, [MEM_HEARD] = EMO_SURPRISE, [MEM_RARE] = EMO_JOY, [MEM_PURSUIT] = EMO_PRIDE,
     [MEM_FRIEND] = EMO_AFFECTION, [MEM_FAMILY] = EMO_AFFECTION, [MEM_GARDEN] = EMO_JOY, [MEM_WALK] = EMO_JOY,
+    [MEM_SHADOW_HURT] = EMO_FEAR, [MEM_PURIFIED] = EMO_JOY, [MEM_REACHED] = EMO_CALM,
 };
 
 // How the temperament drifts after a strong memory (docs 4.4: slowly, within a range of its innate self)
@@ -990,7 +993,7 @@ struct MpLifeMemory *MP_Life_Remember(struct MpLifeRec *rec, u8 kind, u8 strengt
             u16 w;
             m = &rec->mem[i];
             if (m->kind == MEM_MET || m->kind == MEM_BADGE || m->kind == MEM_STORY || m->kind == MEM_LEGEND
-             || m->kind == MEM_FAMILY)
+             || m->kind == MEM_FAMILY || m->kind == MEM_PURIFIED)
                 continue;
             w = m->strength + (now - m->when < 600 ? 64 : 0);   // recent ones weigh a little more
             if (w < weakest && m->strength < strength + 20)

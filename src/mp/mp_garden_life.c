@@ -22,6 +22,7 @@
 #include "mp_farm.h"
 #include "mp_life.h"
 #include "mp_life_emote.h"
+#include "orre_shadow_life.h"
 #include "mp_life_field.h"
 #include "mp_life_social.h"
 #include "event_object_movement.h"
@@ -99,6 +100,7 @@ struct Actor
     u8 newBody;             // times it showed it's still getting used to a new body (this visit)
     s8 farmPlot;            // GA_FARM: the plot it's seeing to, and what it does there (FARM_WORK_*)
     u8 farmWork;
+    u8 way;                 // GA_SHADOW: which of its dark moods (SHADOW_WAY_*)
     // what it's doing shows (Draw): sunk into the water or the ground (sink), up a tree (lift), and since when
     u8 sink, lift;
     u16 visT;
@@ -951,12 +953,18 @@ static void Draw(struct Actor *a)
         // off the screen it's hidden: a sprite's place on the screen wraps round (every 512 pixels across, 256 down),
         // and in the big GARDEN one far away would show up again in the middle of the view
         sp->invisible = !onScreen;
+        MP_LifeEmote_SetShadow(LIFE_EMOTE_SLOT_GARDEN(idx), a->hue == MP_HUE_SHADOW);
         MP_LifeEmote_Place(LIFE_EMOTE_SLOT_GARDEN(idx), onScreen, x,
                            a->pmdOn ? y - MP_Pmd_Height(&a->pmd) : y - a->size / 2 + (a->size == 64 ? 16 : 4),
                            sp->subpriority > 0 ? sp->subpriority - 1 : 0);
     }
     // grass, sand, puddles and its reflection, as under a follower (mp_followfx.c); none while it's in the pond,
     // up a tree or in the ground
+    // Moemon Kai: a Shadow Pokémon (a friend's too, by its colours): the smoke round it
+    sp->mpAura = a->hue != MP_HUE_SHADOW || a->inWater || a->sink || a->lift ? 0
+               : a->owner < 0 ? Orre_ShadowLife_AuraOf(RecOf(a)) : 4;
+    if (sp->mpAura && a->act == GA_SHADOW && a->way == SHADOW_WAY_OUTBURST && a->phase == 1)
+        sp->mpAura = 7;
     MP_FollowFx_Update(MP_FOLLOWFX_GARDEN + idx, a->spriteId, a->prev.x, a->prev.y, a->cur.x, a->cur.y, a->moved, a->dir,
                        a->size, 3, sp->invisible || a->inWater || a->sink || a->lift);
 }
@@ -1038,7 +1046,7 @@ static void Plan(struct Actor *a, u8 act, s16 x, s16 y, s16 fx, s16 fy, u16 dura
     a->emote = emote;
     a->speed = act == GA_CHASE ? 2 : 1;
     if (act != GA_PLAY && act != GA_CHASE && act != GA_SQUABBLE && act != GA_RARE && act != GA_SONG
-     && act != GA_REACT && act != GA_PURSUIT)
+     && act != GA_REACT && act != GA_PURSUIT && act != GA_SHADOW)
         a->partner = -1;
     if (act != GA_DECOR)
         a->decor = -1;
@@ -1098,6 +1106,9 @@ static struct Actor *FindPartner(struct Actor *a, bool8 rival)
         }
         else
         {
+            struct MpLifeRec *ra = b->owner < 0 && b->hue == MP_HUE_SHADOW ? RecOf(a) : NULL;
+            if (ra && Orre_ShadowLife_Remembers(ra, b->key))
+                continue;   // Moemon Kai: it was mean to it lately (forgiven in time: orre_shadow_life.c)
             score = 60 + (bond ? MP_Life_BondWarmth(bond) : 0) - (bond && bond->v[BOND_FRICTION] >= 80 ? 100 : 0);
         }
         if (score > bestScore)
@@ -1636,6 +1647,160 @@ static bool8 PlanFarm(struct Actor *a, s8 plot, u8 work)
     return TRUE;
 }
 
+// Moemon Kai: a Shadow Pokémon among them (docs/SHADOW_POKEMON.md "In the A-Life"; the traits, the odds and how the
+// others take it are orre_shadow_life.c's)
+
+// Not a tile next to another Pokémon, facing away from the nearest
+static bool8 T_Alone(s16 x, s16 y, s16 *fx, s16 *fy)
+{
+    u8 i;
+    for (i = 0; i < MAX_ACTORS; i++)
+        if (sL.a[i].used && &sL.a[i] != sSearcher && abs(sL.a[i].cur.x - x) + abs(sL.a[i].cur.y - y) < 4)
+            return FALSE;
+    *fx = 0x7FFF;
+    return TRUE;
+}
+
+// Another of ours for it to pick on or glare at (the nearest that isn't in the water, up a tree or busy with you)
+static struct Actor *ShadowTarget(struct Actor *a, u8 radius)
+{
+    u8 i;
+    struct Actor *best = NULL;
+    s16 bestD = radius + 1;
+    for (i = 0; i < MAX_ACTORS; i++)
+    {
+        struct Actor *b = &sL.a[i];
+        s16 d = abs(b->cur.x - a->cur.x) + abs(b->cur.y - a->cur.y);
+        if (b != a && b->used && b->owner < 0 && b->reactTimer == 0 && !b->inWater && !b->sink && !b->lift && d < bestD)
+            best = b, bestD = d;
+    }
+    return best;
+}
+
+static bool8 ChooseShadow(struct Actor *a, struct MpLifeRec *rec)
+{
+    s16 x, y, fx, fy, dX, dY;
+    struct ObjectEvent *me = &gObjectEvents[gPlayerAvatar.objectEventId];
+    struct Actor *b;
+    u8 way = Orre_ShadowLife_Way(rec), emote = Orre_ShadowLife_Emote(way);
+    s8 decor;
+    sSearcher = a;
+    switch (way)
+    {
+    case SHADOW_WAY_CLINGY:     // crowds its Trainer
+        if (!FindNear(me->currentCoords.x, me->currentCoords.y, T_Any, 1, &x, &y, &fx, &fy))
+            return FALSE;
+        Plan(a, GA_SHADOW, x, y, me->currentCoords.x, me->currentCoords.y, 60 * 6, LIFE_POSE_PULL, emote);
+        break;
+    case SHADOW_WAY_SELFISH:    // a toy or a spot that's nobody else's
+        if ((decor = MP_GardenDecor_Near(a->cur.x, a->cur.y, 10, 0, &dX, &dY)) >= 0
+         && FindNear(dX, dY, T_Any, 1, &x, &y, &fx, &fy))
+            fx = 0x7FFF;
+        else
+            x = a->cur.x, y = a->cur.y, fx = 0x7FFF, fy = 0;
+        Plan(a, GA_SHADOW, x, y, fx, fy, 60 * 8, LIFE_POSE_SIT, emote);
+        break;
+    case SHADOW_WAY_HATEFUL:    // glares from where it is
+        if ((b = ShadowTarget(a, 7)) == NULL)
+            return FALSE;
+        Plan(a, GA_SHADOW, a->cur.x, a->cur.y, b->cur.x, b->cur.y, 60 * 5, LIFE_POSE_NONE, emote);
+        a->partner = b - sL.a;
+        break;
+    case SHADOW_WAY_ANNOYED:    // away from everyone
+        if (!FindNear(a->cur.x, a->cur.y, T_Alone, 8, &x, &y, &fx, &fy))
+            return FALSE;
+        Plan(a, GA_SHADOW, x, y, 0x7FFF, 0, 60 * 7, LIFE_POSE_SIT, emote);
+        break;
+    case SHADOW_WAY_MEAN:       // up to another, and a shove
+        if ((b = ShadowTarget(a, 8)) == NULL || !BesideActor(a, b, &x, &y))
+            return FALSE;
+        Plan(a, GA_SHADOW, x, y, b->cur.x, b->cur.y, 70, LIFE_POSE_SPAR, emote);
+        a->partner = b - sL.a;
+        break;
+    case SHADOW_WAY_OUTBURST:   // HYPER MODE's echo
+        Plan(a, GA_SHADOW, a->cur.x, a->cur.y, 0x7FFF, 0, 150, LIFE_POSE_CHARGE, emote);
+        break;
+    default:
+        return FALSE;
+    }
+    a->way = way;
+    MPNet_Log("garden: Shadow %u: way %u", a->dex, way);
+    return TRUE;
+}
+
+// B away from A, a few steps (a scare, a shove)
+static void BackAway(struct Actor *b, struct Actor *a, u8 emote)
+{
+    s16 x, y, fx, fy, dx = b->cur.x - a->cur.x, dy = b->cur.y - a->cur.y;
+    dx = (dx > 0) - (dx < 0), dy = (dy > 0) - (dy < 0);
+    sSearcher = b;
+    if (FindNear(b->cur.x + dx * 4, b->cur.y + dy * 4, T_Any, 2, &x, &y, &fx, &fy))
+    {
+        Plan(b, GA_WANDER, x, y, a->cur.x, a->cur.y, 90, LIFE_POSE_SIT, LIFE_EMOTE_NONE);
+        b->speed = 2;
+    }
+    if (emote != LIFE_EMOTE_NONE)
+        MP_LifeEmote_Show(LIFE_EMOTE_SLOT_GARDEN(b - sL.a), emote);
+}
+
+// It's there: how the others take it
+static void ShadowArrives(struct Actor *a, struct MpLifeRec *rec)
+{
+    u8 i;
+    if (a->way == SHADOW_WAY_OUTBURST)
+    {
+        for (i = 0; i < MAX_ACTORS; i++)
+        {
+            struct Actor *b = &sL.a[i];
+            if (b != a && b->used && b->owner < 0 && b->reactTimer == 0 && !b->inWater && !b->sink && !b->lift
+             && abs(b->cur.x - a->cur.x) + abs(b->cur.y - a->cur.y) <= 4)
+                BackAway(b, a, LIFE_EMOTE_EXCLAIM);
+        }
+        return;
+    }
+    if (a->way == SHADOW_WAY_MEAN && a->partner >= 0 && sL.a[a->partner].used && sL.a[a->partner].owner < 0
+     && !sL.a[a->partner].inWater && !sL.a[a->partner].lift && !sL.a[a->partner].sink)
+    {
+        struct Actor *b = &sL.a[a->partner];
+        struct MpLifeRec *rb = RecOf(b);
+        if (rb == NULL || abs(b->cur.x - a->cur.x) + abs(b->cur.y - a->cur.y) > 2)
+            return;   // (it got away)
+        switch (Orre_ShadowLife_Hurt(rb, a->key))
+        {
+        case SHADOW_MET_CALMED:     // a gentle one: it only wants to help
+            Plan(b, GA_REACT, b->cur.x, b->cur.y, a->cur.x, a->cur.y, 120, LIFE_POSE_SIT, LIFE_EMOTE_HEART);
+            b->partner = a - sL.a;
+            MP_Life_Feel(rec, EMO_CALM, 30);
+            break;
+        case SHADOW_MET_STOOD_UP:   // a bold one won't be pushed around
+            Plan(b, GA_REACT, b->cur.x, b->cur.y, a->cur.x, a->cur.y, 90, LIFE_POSE_NONE, LIFE_EMOTE_ANGRY);
+            b->partner = a - sL.a;
+            break;
+        default:
+            BackAway(b, a, LIFE_EMOTE_TEAR);
+            break;
+        }
+    }
+}
+
+// One that was mean to it lately is close by: it keeps its distance
+static bool8 KeepAway(struct Actor *a, struct MpLifeRec *rec)
+{
+    u8 i;
+    for (i = 0; i < MAX_ACTORS; i++)
+    {
+        struct Actor *b = &sL.a[i];
+        if (b == a || !b->used || b->owner >= 0 || b->hue != MP_HUE_SHADOW
+         || abs(b->cur.x - a->cur.x) + abs(b->cur.y - a->cur.y) > 3 || !Orre_ShadowLife_Remembers(rec, b->key))
+            continue;
+        if (Random() % 2)
+            return FALSE;
+        BackAway(a, b, LIFE_EMOTE_SWEAT);
+        return a->act != GA_NONE;
+    }
+    return FALSE;
+}
+
 static void Choose(struct Actor *a, struct MpLifeRec *rec)
 {
     u16 score[GA_COUNT];
@@ -1649,6 +1814,15 @@ static void Choose(struct Actor *a, struct MpLifeRec *rec)
     u8 farmWork = 0;
     u16 farmScore;
     memset(score, 0, sizeof(score));
+    if (ChooseShadow(a, rec) || KeepAway(a, rec))
+        return;
+    if (a->newBody < 2 && Orre_ShadowLife_JustPurified(rec) && Random() % 2)
+    {
+        // the door to its heart just opened: light on its feet again
+        a->newBody++;
+        Plan(a, GA_LOOK, a->cur.x, a->cur.y, 0x7FFF, 0, 100, a->newBody == 1 ? LIFE_POSE_LEAP : LIFE_POSE_JOY, LIFE_EMOTE_SPARKLE);
+        return;
+    }
     // long-term life first (docs 12): a friend's new body, a rare moment, its own new body
     if (TryReact(a, rec) || TryRare(a, rec, 0) || NewBody(a, rec))
         return;
@@ -1850,6 +2024,7 @@ static void Satisfy(struct Actor *a, struct MpLifeRec *rec)
     case GA_RARE:
     case GA_SONG:     MP_Life_Satisfy(rec, NEED_COMPANY, 10); MP_Life_Feel(rec, EMO_JOY, 2); MP_Life_Feel(rec, EMO_CALM, 2); break;
     case GA_REACT:    MP_Life_Satisfy(rec, NEED_COMPANY, 4); break;
+    case GA_SHADOW:   MP_Life_Satisfy(rec, a->way == SHADOW_WAY_CLINGY ? NEED_COMPANY : NEED_QUIET, 6); break;
     case GA_FARM:
         if (a->farmWork == FARM_WORK_NIBBLE)
             MP_Life_Satisfy(rec, NEED_HUNGER, 12);
@@ -1961,6 +2136,8 @@ static void Run(struct Actor *a, struct MpLifeRec *rec)
                 MP_LifeEmote_Show(LIFE_EMOTE_SLOT_GARDEN(a - sL.a), a->emote);
             if (a->act == GA_DECOR || a->act == GA_NAP)
                 MP_GardenDecor_Used(a->decor, rec);
+            if (a->act == GA_SHADOW)
+                ShadowArrives(a, rec);
         }
         return;
     }
@@ -2111,6 +2288,8 @@ u8 MP_GardenLife_Detail(u8 i)
         return a->learner ? 0x80 : (rec = RecOf(a)) != NULL ? rec->pursuit : 0;
     if (a->act == GA_FARM)
         return 0x80 | a->farmWork;
+    if (a->act == GA_SHADOW)
+        return a->way;
     return 0;
 }
 

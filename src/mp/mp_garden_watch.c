@@ -10,6 +10,7 @@
 #include "mp_garden.h"
 #include "mp_life.h"
 #include "mp_life_field.h"
+#include "orre_shadow_life.h"
 #include "data.h"
 #include "event_object_lock.h"
 #include "event_object_movement.h"
@@ -88,6 +89,8 @@ static int Interest(u8 i)
         return 45;
     case GA_FARM:
         return 42;
+    case GA_SHADOW:
+        return 60;
     case GA_PURSUIT:
         return 35;
     case LIFE_ACT_NAP:
@@ -345,6 +348,23 @@ static void NameOfActor(s8 i, u8 *out)
         StringCopy(out, gSpeciesNames[NationalPokedexNumToSpecies(dex)]);
 }
 
+// Moemon Kai: a Shadow Pokémon's dark moods (orre_shadow_life.h)
+static const u8 sTxt_ShadowAny[] = _("{STR_VAR_1} is not itself. Its heart is shut.");
+static const u8 sTxt_ShadowClingy[] = _("{STR_VAR_1} won't leave your side. It frets when you look away.");
+static const u8 sTxt_ShadowSelfish[] = _("{STR_VAR_1} is guarding its spot. Nobody else may have it.");
+static const u8 sTxt_ShadowHateful[] = _("{STR_VAR_1} is glaring at {STR_VAR_2}.");
+static const u8 sTxt_ShadowAnnoyed[] = _("{STR_VAR_1} has turned its back on everyone.");
+static const u8 sTxt_ShadowMean[] = _("{STR_VAR_1} is picking on {STR_VAR_2}!");
+static const u8 sTxt_ShadowOutburst[] = _("The dark in {STR_VAR_1} boils over! It lashes out at the air!");
+static const u8 *const sTxt_Shadow[SHADOW_WAYS] = {
+    [SHADOW_WAY_CLINGY]   = sTxt_ShadowClingy,
+    [SHADOW_WAY_SELFISH]  = sTxt_ShadowSelfish,
+    [SHADOW_WAY_HATEFUL]  = sTxt_ShadowHateful,
+    [SHADOW_WAY_ANNOYED]  = sTxt_ShadowAnnoyed,
+    [SHADOW_WAY_MEAN]     = sTxt_ShadowMean,
+    [SHADOW_WAY_OUTBURST] = sTxt_ShadowOutburst,
+};
+
 static void Describe(void)
 {
     s16 x, y;
@@ -369,6 +389,12 @@ static void Describe(void)
     case LIFE_ACT_COMPANY: t = sTxt_Company; break;
     case LIFE_ACT_QUIET: t = sTxt_Quiet; break;
     case GA_SONG: t = sTxt_Song; break;
+    case GA_SHADOW:
+    {
+        u8 d = MP_GardenLife_Detail(sW.focus);
+        t = d < ARRAY_COUNT(sTxt_Shadow) && sTxt_Shadow[d] ? sTxt_Shadow[d] : sTxt_ShadowAny;
+        break;
+    }
     case GA_REACT: t = sTxt_React; break;
     case GA_FARM:
     {

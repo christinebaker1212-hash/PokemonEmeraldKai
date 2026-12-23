@@ -70,6 +70,8 @@ u8 Orre_Shadow_Id(struct Pokemon *mon);                 // its Colosseum id, 0 i
 // turns MON into Colosseum's Shadow Pokémon ID (snagged): its heart gauge closed, at the table's size
 bool8 Orre_Shadow_Make(struct Pokemon *mon, u8 id);
 u8 Orre_Shadow_Level(struct Pokemon *mon);              // the gauge's level (above)
+u8 Orre_Shadow_LevelKey(u32 otId, u32 personality);     // ... of whichever has these (the A-Life's records)
+bool8 Orre_Shadow_IsLifeKey(u32 key);                   // an A-Life key (MP_Life_MonKey) that is a Shadow Pokémon's
 s32 Orre_Shadow_Dp(struct Pokemon *mon);                // the gauge in hundredths of DP (-1 not Shadow)
 u8 Orre_Shadow_Gauge(struct Pokemon *mon);              // its size in DP
 void Orre_Shadow_Drop(struct Pokemon *mon, u8 source, u8 strength);   // a source opens the gauge (Colosseum's rule)

@@ -37,6 +37,7 @@
 #include "constants/species.h"
 #include "constants/songs.h"
 #include "mp_life_emote.h"
+#include "orre_shadow_life.h"
 #include "mp_life_field.h"
 #include "mp_garden.h"
 #include "mp_pmd.h"
@@ -897,6 +898,10 @@ static void UpdateSlot(struct FollowerSlot *s, u8 ownerObj, bool8 hidden)
         if (other != OBJECT_EVENTS_COUNT && other != ownerObj)
             fs->invisible = TRUE;
     }
+    // Moemon Kai: a Shadow Pokémon (its colours say so, a friend's too): the smoke round it, its bubbles dark
+    MP_LifeEmote_SetShadow(s - sSlots, s->hue == MP_HUE_SHADOW);
+    fs->mpAura = s->hue != MP_HUE_SHADOW || MP_BallFx_BodyRunning(s->spriteId) ? 0
+               : s == &sSlots[0] ? Orre_ShadowLife_AuraOf(MP_LifeField_FollowerRec()) : 4;
     // Grass, sand, water and reflections under it, as under its Trainer (mp_followfx.c)
     MP_FollowFx_Update(s - sSlots, s->spriteId, fxPrev.x, fxPrev.y, fxCur.x, fxCur.y, fxMoved, fxDir, s->gfx->size,
                        owner->previousElevation, fs->invisible);
