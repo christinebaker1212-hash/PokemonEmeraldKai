@@ -1501,6 +1501,16 @@ static void HandleChooseMonSelection(u8 taskId, s8 *slotPtr)
                     sPartyMenuInternal->exitCallback = CB2_SetUpExitToBattleScreen;
 
                 PartyMenuRemoveWindow(&sPartyMenuInternal->windowId[1]);
+                if (gPartyMenu.menuType == PARTY_MENU_TYPE_IN_BATTLE && Orre_Shadow_ItemRefusal(&gPlayerParty[*slotPtr]) != NULL)
+                {
+                    // Moemon Kai: a Shadow Pokémon in HYPER MODE takes no item (src/orre/orre_shadow.c)
+                    gPartyMenuUseExitCallback = FALSE;
+                    PlaySE(SE_SELECT);
+                    DisplayPartyMenuMessage(gStringVar4, TRUE);
+                    ScheduleBgCopyTilemapToVram(2);
+                    gTasks[taskId].func = Task_ClosePartyMenuAfterText;
+                    break;
+                }
                 gItemUseCB(taskId, Task_ClosePartyMenuAfterText);
             }
             break;
@@ -6769,6 +6779,7 @@ static void Task_OrreRelicAfterText(u8 taskId)
 
 // The TIME FLUTE's (CELEBI's): the party member it's for, however shut its heart; PARTY_SIZE: the stone's own
 static u8 sOrreFluteSlot = PARTY_SIZE;
+u8 gOrrePurifiedSlot = PARTY_SIZE;   // (the one just purified: orre_seq.inc.c SeqRelic asks for its nickname)
 
 void Orre_RelicStoneFor(u8 slot)
 {
@@ -6833,6 +6844,7 @@ static void ItemUseCB_OrreRelic(u8 taskId, TaskFunc task)
         return;
     }
     Orre_Shadow_Purified(mon);
+    gOrrePurifiedSlot = gPartyMenu.slotId;
     friendship = friendship > 255 - 70 ? 255 : friendship + 70;
     SetMonData(mon, MON_DATA_FRIENDSHIP, &friendship);
     SetMonData(mon, MON_DATA_NATIONAL_RIBBON, &ribbon);

@@ -2680,6 +2680,9 @@ void BufferStringBattle(u16 stringID)
         // Moemon Co-op: GENESIS / EPOCH BALLS: Red's / Crystal's words
         stringPtr = MP_LegacyBall_String(stringID);
         if (stringPtr == NULL)
+            stringPtr = Orre_Shadow_BreakFree(stringID == STRINGID_PKMNBROKEFREE ? 0 : stringID == STRINGID_ITAPPEAREDCAUGHT ? 1
+                                              : stringID == STRINGID_AARGHALMOSTHADIT ? 2 : 3);   // Moemon Kai: a snag's
+        if (stringPtr == NULL)
             stringPtr = gBattleStringsTable[stringID - BATTLESTRINGS_TABLE_START];
         break;
     default: // load a string from the table

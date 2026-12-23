@@ -85,7 +85,7 @@ def read(unpacked):
     for i in range(_u32(d, NATURE_COUNT)):
         o = NATURE + i * NATURE_SIZE
         natures.append({"rate": list(d[o:o + 5]), "hyper": list(d[o + 0x18:o + 0x1F]), "call": list(d[o + 0x1F:o + 0x26]),
-                        "disobey": list(d[o + 0x0B:o + 0x11])})
+                        "disobey": list(d[o + 0x0B:o + 0x12])})
     return shadows, dpf, rates, natures
 
 

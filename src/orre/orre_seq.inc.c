@@ -3,7 +3,7 @@
 // at the RELIC STONE. Each is a step function over the thread's waits, its words Colosseum's own (message numbers), its
 // screens Kai's. A sequence a script asked for hands its result back to the script; one the field started ends its thread.
 
-enum { SEQ_NONE, SEQ_TREASURE, SEQ_RATER, SEQ_DAYCARE, SEQ_DELETER, SEQ_BERRIES, SEQ_FLUTE, SEQ_GIVE, SEQ_COUPONS, SEQ_COURSE, SEQ_COURSE_BATTLE, SEQ_COURSE_END, SEQ_SUSPEND };
+enum { SEQ_NONE, SEQ_TREASURE, SEQ_RATER, SEQ_DAYCARE, SEQ_DELETER, SEQ_BERRIES, SEQ_FLUTE, SEQ_GIVE, SEQ_COUPONS, SEQ_COURSE, SEQ_COURSE_BATTLE, SEQ_COURSE_END, SEQ_SUSPEND, SEQ_RELIC };
 
 u8 MP_OrreDaycare_Levels(void);
 bool8 MP_OrreDaycare_Has(struct BoxPokemon **mon);
@@ -11,6 +11,7 @@ void MP_OrreDaycare_Put(struct Pokemon *mon);
 void MP_OrreDaycare_Take(void);
 u32 MP_OrreDaycare_Price(void);
 void MoveDeleterForgetMove(void);
+extern u8 gOrrePurifiedSlot;   // party_menu.c
 
 static void SeqEnd(struct Thread *t)
 {
@@ -471,6 +472,24 @@ static void SeqSuspend(struct Thread *t)
     SEQ_FINISH
 }
 
+// preReliveSetParameter: the RELIC STONE's (or the TIME FLUTE's) purification on the party screen (party_menu.c), then
+// Colosseum's offer of a nickname (reliveCeremonyAll)
+static void SeqRelic(struct Thread *t)
+{
+    SEQ_BEGIN
+    gOrrePurifiedSlot = PARTY_SIZE;
+    SCREEN(SCREEN_RELIC);
+    if (gOrrePurifiedSlot < PARTY_SIZE)
+    {
+        t->slot = gOrrePurifiedSlot;
+        SeqMonName(&gPlayerParty[t->slot].box);
+        ASK(15117);
+        if (YES)
+            SCREEN(SCREEN_RENAME);
+    }
+    SEQ_FINISH
+}
+
 static void SeqStep(struct Thread *t)
 {
     switch (t->seq)
@@ -487,6 +506,7 @@ static void SeqStep(struct Thread *t)
     case SEQ_COURSE_BATTLE: SeqCourseBattle(t); break;
     case SEQ_COURSE_END: SeqCourseEnd(t); break;
     case SEQ_SUSPEND: SeqSuspend(t); break;
+    case SEQ_RELIC: SeqRelic(t); break;
     default: SeqEnd(t); break;
     }
 }

@@ -247,6 +247,7 @@ extern const u8 BattleScript_OrreAuraCallFirst[];
 extern const u8 BattleScript_OrreTurnMsg[];   // Moemon Kai: HYPER MODE at a turn's end (src/orre/orre_shadow.c)
 extern const u8 BattleScript_OrreCall[];   // Moemon Kai: ORRE's (src/orre/orre_shadow.c)
 extern const u8 BattleScript_OrreHyperIgnored[];
+extern const u8 BattleScript_OrreHyperReturns[];
 extern const u8 BattleScript_OrreHyperOwnMove[];
 extern const u8 BattleScript_OrreHyperHitsItself[];
 extern const u8 BattleScript_MpCoopBallNoTarget[];

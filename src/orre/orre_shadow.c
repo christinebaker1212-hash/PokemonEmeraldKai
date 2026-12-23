@@ -35,6 +35,7 @@
 #include "battle_anim.h"
 #include "util.h"
 #include "pokedex.h"
+#include "item.h"
 #include "pokemon_storage_system.h"
 #include "mp.h"
 #include "aw_file.h"   // (sidecars written in the background: src/platform/aw_file.c)
@@ -70,8 +71,40 @@ struct OrreShadowRec
 #define REC_CALLED 4    // RUI has called it out this battle (Orre_Shadow_AuraCall)
 #define REC_FRESH 8     // made for the battle about to start (kept by that battle's start: PurgeEnemies)
 
+u8 MP_CatchBattler(void);   // battle_script_commands.c
 static struct OrreShadowRec sRecs[MAX_RECS];
 static u16 sRecCount;
+
+// What Colosseum keeps of each Shadow Pokémon from the first time it's met (darkPokemonSaveSet8, its story flags):
+// who it is, the same whenever it's met again, and whether it was called out, snagged, purified
+struct OrreMet
+{
+    u8 id, flags;
+    u8 ivs[NUM_STATS];
+    u32 personality;
+};
+#define MET_KNOWN 1      // its personality and IVs are kept
+#define MET_CALLED 2     // RUI has pointed it out once
+#define MET_SNAGGED 4
+#define MET_PURIFIED 8
+#define MET_SEEN 16      // it has stood on the field
+#define MAX_MET 200
+#define MET_MAGIC 0x3154454D   // "MET1"
+static struct OrreMet sMet[MAX_MET];
+static u16 sMetCount;
+
+static struct OrreMet *Met(u8 id, bool8 make)
+{
+    u32 i;
+    for (i = 0; i < sMetCount; i++)
+        if (sMet[i].id == id)
+            return &sMet[i];
+    if (!make || sMetCount == MAX_MET)
+        return NULL;
+    memset(&sMet[sMetCount], 0, sizeof(sMet[0]));
+    sMet[sMetCount].id = id;
+    return &sMet[sMetCount++];
+}
 
 // ---- Colosseum's table
 
@@ -95,6 +128,56 @@ const struct OrreShadowMon *Orre_Shadow_Data(u8 id)
         if (sOrreShadowsModern[i].id == id)
             return &sOrreShadowsModern[i];
     return NULL;
+}
+
+// ---- its states, in Colosseum's story flags too (battle_range_801ED640.c)
+
+static void ToStory(const struct OrreMet *m)
+{
+    const struct OrreShadowMon *data = Orre_Shadow_Data(m->id);
+    if (data == NULL)
+        return;
+    if ((m->flags & (MET_SEEN | MET_SNAGGED)) && data->flags[0])
+        Orre_SetFlag(data->flags[0], TRUE);
+    if ((m->flags & MET_SEEN) && data->flags[4])
+        Orre_SetFlag(data->flags[4], TRUE);
+    if ((m->flags & MET_SNAGGED) && data->flags[2])
+        Orre_SetFlag(data->flags[2], TRUE);
+    if ((m->flags & MET_PURIFIED) && data->flags[3])
+        Orre_SetFlag(data->flags[3], TRUE);
+}
+
+static void MetFlag(u8 id, u8 flag)
+{
+    struct OrreMet *m = Met(id, TRUE);
+    if (m == NULL)
+        return;
+    m->flags |= flag;
+    ToStory(m);
+}
+
+void Orre_Shadow_StatesToStory(void)
+{
+    u32 i;
+    for (i = 0; i < sMetCount; i++)
+        ToStory(&sMet[i]);
+}
+
+bool8 Orre_Shadow_IsSnagged(u8 id)
+{
+    struct OrreMet *m = Met(id, FALSE);
+    return m != NULL && (m->flags & MET_SNAGGED);
+}
+
+void Orre_Shadow_SetState(u8 id, u8 value)
+{
+    const struct OrreShadowMon *data = Orre_Shadow_Data(id);
+    if (data == NULL)
+        return;
+    if (data->flags[0])
+        Orre_SetFlag(data->flags[0], TRUE);
+    if (data->flags[5])
+        Orre_SetFlagValue(data->flags[5], value);
 }
 
 // ---- the records
@@ -181,6 +264,7 @@ void Orre_Shadow_Purified(struct Pokemon *mon)
     if (r == NULL)
         return;
     MPNet_Log("shadow: Shadow %u purified", r->id);
+    MetFlag(r->id, MET_SNAGGED | MET_PURIFIED);
     *r = sRecs[--sRecCount];
 }
 
@@ -408,7 +492,7 @@ u32 Orre_Shadow_StoredExp(struct Pokemon *mon)
 
 enum { T_HYPER_ENTER, T_SELFISH, T_ATK_FOE, T_ATK_YOU, T_ATK_SELF, T_CONFUSED, T_ITEM_NOHOW, T_ITEM_NONE,
        T_CALL, T_CALL_RESPONDED, T_CALL_SENSES, T_CALL_IGNORING, T_CALL_NOT_LISTENING, T_CALL_FAILED, T_HYPER_STILL,
-       T_SENSES, T_WRONG_TARGET, T_AURA, T_CALL_BUILT, T_COUNT };
+       T_SENSES, T_RETURNS, T_RETURN_NOHOW, T_WRONG_TARGET, T_AURA, T_CALL_BUILT, T_COUNT };
 static const u8 sT_HyperEnter[] = _("{B_ATK_NAME_WITH_PREFIX}'s emotions rose to\na fever pitch!\pIt entered HYPER MODE!");
 static const u8 sT_Selfish[] = _("{B_ATK_NAME_WITH_PREFIX} selfishly used\n{B_BUFF1} without orders!");
 static const u8 sT_AtkFoe[] = _("{B_ATK_NAME_WITH_PREFIX} ignored orders and\nattacked the opposing trainer!");
@@ -432,12 +516,14 @@ static const u8 sT_CallParalysis[] = _("{B_ATK_NAME_WITH_PREFIX} was cured of\np
 static const u8 sT_CallFreeze[] = _("{B_ATK_NAME_WITH_PREFIX} was defrosted.");
 static const u8 sT_HyperStill[] = _("{B_ATK_NAME_WITH_PREFIX} is in HYPER MODE!");          // (0x771C)
 static const u8 sT_Senses[] = _("{B_ATK_NAME_WITH_PREFIX} came to its senses.");            // (0x771E)
+static const u8 sT_Returns[] = _("{B_ATK_NAME_WITH_PREFIX} ignored orders and\nreturned to its BALL!");        // (0x7713)
+static const u8 sT_ReturnNoHow[] = _("{B_ATK_NAME_WITH_PREFIX} tried to return to its\nBALL without permission!\pBut it doesn't know how!");   // (0x7714)
 static const u8 *const sTexts[T_COUNT] = {sT_HyperEnter, sT_Selfish, sT_AtkFoe, sT_AtkYou, sT_AtkSelf, sT_Confused,
     sT_ItemNoHow, sT_ItemNone, sT_Call, sT_CallResponded, sT_CallSenses, sT_CallIgnoring, sT_CallNotListening, sT_CallFailed,
-    sT_HyperStill, sT_Senses, NULL};
+    sT_HyperStill, sT_Senses, sT_Returns, sT_ReturnNoHow, NULL};
 static u8 sLine[2];
 static const u8 *sWrongTarget;   // (RUI's words: Orre_Shadow_WrongSnag)
-static u8 sAuraText[2][400];      // (RUI's words when a Shadow Pokémon comes out: Orre_Shadow_AuraCall)
+static u8 sAuraText[2][600];      // (RUI's words when a Shadow Pokémon comes out: Orre_Shadow_AuraCall)
 static u8 sCallText[400];         // (CALL's answer, its lines joined: Orre_Shadow_Call)
 static u8 Snagged(void);
 
@@ -511,7 +597,7 @@ u8 Orre_Shadow_HyperDisobedience(void)
     mon = &gPlayerParty[gBattlerPartyIndexes[atk]];
     chance = sOrreShadowNatures[GetNature(mon)].disobey;
     roll = Random() % 100;
-    for (k = 0; k < 6 && way == 0xFF; k++)
+    for (k = 0; k < 7 && way == 0xFF; k++)
         if (roll < (sum += chance[k]))
             way = k;
     if (way == 0xFF)
@@ -548,10 +634,41 @@ u8 Orre_Shadow_HyperDisobedience(void)
         gHitMarker |= HITMARKER_UNABLE_TO_USE_MOVE;
         return DISOBEDIENCE_OTHER;
     }
+    if (way == 6)
+    {
+        // back to its BALL: another comes out in its place, if there is one
+        sLine[0] = T_RETURNS, sLine[1] = T_RETURN_NOHOW;
+        gBattlescriptCurrInstr = BattleScript_OrreHyperReturns;
+        gHitMarker |= HITMARKER_UNABLE_TO_USE_MOVE;
+        return DISOBEDIENCE_OTHER;
+    }
     sLine[0] = way == 1 ? T_ATK_FOE : way == 2 ? T_ATK_YOU : way == 4 ? T_CONFUSED
              : gBattleMons[atk].item == ITEM_NONE ? T_ITEM_NONE : T_ITEM_NOHOW;
     gBattlescriptCurrInstr = BattleScript_OrreHyperIgnored;
     return DISOBEDIENCE_IGNORED;
+}
+
+// Items in battle: one in HYPER MODE takes none (0x770B)
+const u8 *Orre_Shadow_ItemRefusal(struct Pokemon *mon)
+{
+    static const u8 sText[] = _("{STR_VAR_1} is in HYPER MODE!\nIt won't accept an item!{PAUSE_UNTIL_PRESS}");
+    struct OrreShadowRec *r = RecOf(mon);
+    if (r == NULL || !(r->flags & REC_HYPER) || GetMonData(mon, MON_DATA_HP) == 0)
+        return NULL;
+    GetMonData(mon, MON_DATA_NICKNAME, gStringVar1);
+    gStringVar1[POKEMON_NAME_LENGTH] = EOS;
+    StringExpandPlaceholders(gStringVar4, sText);
+    return gStringVar4;
+}
+
+// A snag that failed, by the ball's shakes: Colosseum's words (0x7720, 0x7718-0x771A)
+const u8 *Orre_Shadow_BreakFree(u8 shakes)
+{
+    static const u16 sWords[] = {0x7720, 0x7718, 0x7719, 0x771A};
+    if (!(gBattleTypeFlags & BATTLE_TYPE_TRAINER) || shakes >= ARRAY_COUNT(sWords) || !Orre_Shadow_Snaggable(MP_CatchBattler()))
+        return NULL;
+    StringExpandPlaceholders(sAuraText[0], Orre_Text(sWords[shakes]));
+    return sAuraText[0];
 }
 
 // ---- the opponents' Shadow Pokémon and snagging (docs/SHADOW_POKEMON.md "S4")
@@ -580,7 +697,7 @@ bool8 Orre_Shadow_MakeModernEnemy(struct Pokemon *mon, u16 key, u8 level, u16 ga
     for (i = 4; i < pick; i++)
         first += sOrreShadowsModernCount[i - 4];
     i = first + (h >> 16) % sOrreShadowsModernCount[pick - 4];
-    if (!MP_Gen_Allowed(sOrreShadowsModern[i].species))
+    if (!MP_Gen_Allowed(sOrreShadowsModern[i].species) || Orre_Shadow_IsSnagged(sOrreShadowsModern[i].id))
         return FALSE;
     return MakeEnemyAt(mon, sOrreShadowsModern[i].id, level, gauge);
 }
@@ -590,6 +707,7 @@ static bool8 MakeEnemyAt(struct Pokemon *mon, u8 id, u8 levelOver, u16 gaugeOver
     const struct OrreShadowMon *data = Orre_Shadow_Data(id);
     struct OrreShadowRec *r;
     u32 otId, personality;
+    struct OrreMet *met = Met(id, TRUE);   // (who it is, kept from the first time: Colosseum's darkPokemonSaveSet8)
     u8 i, iv, nature;
     u16 ev;
     if (data == NULL || mon == NULL)
@@ -601,20 +719,31 @@ static bool8 MakeEnemyAt(struct Pokemon *mon, u8 id, u8 levelOver, u16 gaugeOver
     do
         personality = Random32();
     while (GetNatureFromPersonality(personality) != nature);
+    if (met && (met->flags & MET_KNOWN))
+        personality = met->personality;
     // (made with the trainer's OT ID: it's part of the data's key, so it can't be changed after)
     CreateMon(mon, data->species, levelOver ? levelOver : data->level, USE_RANDOM_IVS, TRUE, personality, OT_ID_PRESET, otId);
     for (i = 0; i < NUM_STATS; i++)
     {
         iv = data->ivs[i] > MAX_PER_STAT_IVS ? MAX_PER_STAT_IVS : data->ivs[i];
+        if (met && (met->flags & MET_KNOWN))
+            iv = met->ivs[i];
+        else if (met)
+            met->ivs[i] = iv = data->ivs[i] > MAX_PER_STAT_IVS ? Random() % (MAX_PER_STAT_IVS + 1) : iv;
         SetMonData(mon, MON_DATA_HP_IV + i, &iv);
         ev = data->evs[i] > 255 ? 255 : data->evs[i];
         SetMonData(mon, MON_DATA_HP_EV + i, &ev);
     }
+    if (met && !(met->flags & MET_KNOWN))
+        met->personality = personality, met->flags |= MET_KNOWN;
     if (data->moves[0] != MOVE_NONE)   // (a newer generation's row: the moves its level gives it)
         for (i = 0; i < MAX_MON_MOVES; i++)
             SetMonMoveSlot(mon, data->moves[i] < MOVES_COUNT ? data->moves[i] : MOVE_NONE, i);
-    iv = data->ability & 1;
-    SetMonData(mon, MON_DATA_ABILITY_NUM, &iv);
+    if (data->ability <= 1)   // (255: its personality's, as any POKeMON's)
+    {
+        iv = data->ability;
+        SetMonData(mon, MON_DATA_ABILITY_NUM, &iv);
+    }
     iv = data->friendship < 0 ? 0 : data->friendship > 255 ? 255 : data->friendship;
     SetMonData(mon, MON_DATA_FRIENDSHIP, &iv);
     CalculateMonStats(mon);
@@ -700,14 +829,32 @@ bool8 Orre_Shadow_AuraCall(u8 battler)
      || (r = EnemyRec(battler)) == NULL || (r->flags & REC_CALLED) || gBattleMons[battler].hp == 0)
         return FALSE;
     r->flags |= REC_CALLED;
+    MetFlag(r->id, MET_SEEN);
+    {
+        // (she points each one out once, the first time it's ever met)
+        struct OrreMet *m = Met(r->id, TRUE);
+        if (m == NULL || (m->flags & MET_CALLED))
+            return FALSE;
+    }
     if (!Orre_Flag(ORRE_FLAG_RUI_FOLLOWS) || !O3D_IsOrreGroup(gSaveBlock1Ptr->location.mapGroup))
         return FALSE;
+    MetFlag(r->id, MET_CALLED);
     first = Orre_BattleCurrent() == 17;
     StringExpandPlaceholders(sAuraText[0], Orre_Text(first ? 0x7729 : Orre_Flag(0x9A0) ? 0x770A : 0x7717));
     sLine[0] = T_AURA;
     if (first)
     {
+        u8 *end;
+        u16 ball;
         StringExpandPlaceholders(sAuraText[1], Orre_Text(0x772A));
+        for (ball = FIRST_BALL; ball <= LAST_BALL && !CheckBagHasItem(ball, 1); ball++)
+            ;
+        if (ball > LAST_BALL)
+        {
+            end = sAuraText[1] + StringLength(sAuraText[1]);   // ("Why don't you have any POKe BALLS with you?")
+            *end++ = CHAR_PROMPT_CLEAR;
+            StringExpandPlaceholders(end, Orre_Text(0x772B));
+        }
         sLine[1] = T_AURA;
     }
     gBattleScripting.battler = battler;
@@ -747,8 +894,6 @@ const u8 *Orre_Shadow_BallRefusal(void)
 // the snag done (the battle script's ORRE_SNAGGED, after givecaughtmon gave it to the player): its record becomes the
 // player's (its OT is the player's now), the POKéDEX knows it, and it leaves the battle as if it had fainted (no EXP:
 // the catch's was given), so the trainer sends out the next one or has lost. TRUE: it went into the party (no PC line)
-u8 MP_CatchBattler(void);   // battle_script_commands.c
-
 static u8 Snagged(void)
 {
     u8 target = MP_CatchBattler();   // (the one the ball was thrown at: gBattlerTarget has moved on by now)
@@ -762,6 +907,7 @@ static u8 Snagged(void)
             sRecs[i].flags &= ~(REC_ENEMY | REC_CALLED | REC_FRESH);
             sRecs[i].otId = GetMonData(mon, MON_DATA_OT_ID);
             MPNet_Log("shadow: Shadow %u snagged (%s)", sRecs[i].id, toParty ? "party" : "PC");
+            MetFlag(sRecs[i].id, MET_SEEN | MET_SNAGGED);
             {
                 // (its "snagged" story flag, as Colosseum's battle sets it (the Shadow table's + 0x12): the story asks it
                 // after the battle. PHENAC's MAKUHITA, 0x84E: without it TRUDLY said it was knocked out, the user 2026-11-11)
@@ -940,6 +1086,7 @@ void Orre_Shadow_Reset(void)
 {
     sRecCount = 0;
     memset(sRecs, 0, sizeof(sRecs));
+    sMetCount = 0;
     Orre_StoryReset();
 }
 
@@ -964,6 +1111,15 @@ static bool8 LoadFrom(const char *path)
         ok = fread(flags, size, 1, f) == 1;
     if (ok)
         ok = head[3] == 0 || fread(sRecs, sizeof(sRecs[0]), head[3], f) == head[3];
+    sMetCount = 0;
+    if (ok)
+    {
+        // (after the records since 2026-12-23: what was met; a file from before it hasn't any)
+        u32 tail[2];
+        if (fread(tail, sizeof(tail), 1, f) == 1 && tail[0] == MET_MAGIC && tail[1] <= MAX_MET
+         && (tail[1] == 0 || fread(sMet, sizeof(sMet[0]), tail[1], f) == tail[1]))
+            sMetCount = tail[1];
+    }
     fclose(f);
     if (!ok)
     {
@@ -973,6 +1129,12 @@ static bool8 LoadFrom(const char *path)
     sRecCount = head[3];
     {
         u32 i;
+        // (a file from before: what the story's flags and the POKeMON held say)
+        for (i = 0; i < sRecCount; i++)
+            MetFlag(sRecs[i].id, MET_SEEN | MET_SNAGGED | MET_CALLED);
+        for (i = 0; i < ARRAY_COUNT(sOrreShadows); i++)
+            if (sOrreShadows[i].flags[2] && Orre_Flag(sOrreShadows[i].flags[2]) && !Orre_Shadow_IsSnagged(sOrreShadows[i].id))
+                MetFlag(sOrreShadows[i].id, MET_SEEN | MET_SNAGGED | MET_CALLED);
         for (i = 0; i < sRecCount; i++)
             sRecs[i].battle = 0xFFFFFFFF;   // (a battle number of the run that wrote it)
     }
@@ -1017,6 +1179,10 @@ void Orre_Shadow_WriteSidecar(void)
     for (i = 0; i < sRecCount; i++)   // (an opponent's are the battle's only)
         if (!(sRecs[i].flags & REC_ENEMY))
             AwFile_Write(&sRecs[i], sizeof(sRecs[0]), 1, f);
+    head[0] = MET_MAGIC, head[1] = sMetCount;
+    AwFile_Write(head, sizeof(head[0]) * 2, 1, f);
+    if (sMetCount)
+        AwFile_Write(sMet, sizeof(sMet[0]), sMetCount, f);
     AwFile_Close(f);
 }
 

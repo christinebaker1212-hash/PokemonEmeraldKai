@@ -1401,6 +1401,12 @@ void ItemUseInBattle_StatIncrease(u8 taskId)
     u16 partyId = gBattlerPartyIndexes[gBattlerInMenuId];
     bool8 cannotUse;
 
+    if (Orre_Shadow_ItemRefusal(&gPlayerParty[partyId]) != NULL && CurrentBattlePyramidLocation() == PYRAMID_LOCATION_NONE)
+    {
+        DisplayItemMessage(taskId, FONT_NORMAL, gStringVar4, CloseItemMessage);   // Moemon Kai: HYPER MODE
+        return;
+    }
+
     if (gMpCoopBattle)
     {
         // Moemon Co-op: only tried here (the battle as it was put back); the battle's master raises the stat as the

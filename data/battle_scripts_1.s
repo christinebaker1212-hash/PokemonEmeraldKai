@@ -4504,6 +4504,30 @@ BattleScript_OrreHyperIgnored::
 	moveendto MOVEEND_NEXT_TARGET
 	end
 
+BattleScript_OrreHyperReturns::
+	jumpifcantswitch SWITCH_IGNORE_ESCAPE_PREVENTION | BS_ATTACKER, BattleScript_OrreHyperCantReturn
+	printstring STRINGID_ORRE_TEXT
+	waitmessage B_WAIT_TIME_LONG
+	openpartyscreen BS_ATTACKER, BattleScript_OrreHyperCantReturn
+	switchoutabilities BS_ATTACKER
+	waitstate
+	switchhandleorder BS_ATTACKER, 2
+	returntoball BS_ATTACKER
+	getswitchedmondata BS_ATTACKER
+	switchindataupdate BS_ATTACKER
+	hpthresholds BS_ATTACKER
+	printstring STRINGID_SWITCHINMON
+	switchinanim BS_ATTACKER, FALSE
+	waitstate
+	switchineffects BS_ATTACKER
+	moveendto MOVEEND_NEXT_TARGET
+	end
+BattleScript_OrreHyperCantReturn::
+	printstring STRINGID_ORRE_TEXT2
+	waitmessage B_WAIT_TIME_LONG
+	moveendto MOVEEND_NEXT_TARGET
+	end
+
 BattleScript_OrreHyperOwnMove::
 	printstring STRINGID_ORRE_TEXT
 	waitmessage B_WAIT_TIME_LONG

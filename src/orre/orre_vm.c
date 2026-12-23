@@ -471,7 +471,7 @@ static const struct { u16 n; u8 ret; } sQuiet[] = {
     {63, 0}, {64, 0}, {66, 0}, {67, 0}, {76, 0}, {77, 0}, {151, 0}, {155, 1},
     {97, 0}, {197, 0}, {161, 0}, {162, 0}, {136, 0}, {144, 0},
     {173, 0},
-    {243, 0}, {111, 0}, {49, 0}, {189, 0},
+    {111, 0}, {49, 0}, {189, 0},
     {196, 0}, {166, 0},
     {225, 0}, {246, 0},   // (the party noted for a challenge's check; the save's continue point: Kai's save)
 };
@@ -1332,9 +1332,7 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
             Orre_AddItem(COLO_TIME_FLUTE, -1);
             OrreSound_Play(0x3C8, 0xFF, FALSE);
         }
-        t->wait = W_SCREEN, t->screen = SCREEN_RELIC, t->screenOpen = FALSE;
-        if (!t->holds)
-            Hold(t);
+        t->seq = SEQ_RELIC, t->seqState = 0;   // (orre_seq.inc.c)
         return 0;
     case N_NAME_ENTRY:   // menuNameEntryOpen(MODE, N): 0 the hero's name (Kai's player has theirs), 1 the partner's:
         // PHENAC's scene, once she's out of the sack: Kai's naming screen under Colosseum's "Her name is..."
@@ -1370,6 +1368,7 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
     case N_SAVE_COLOSSEUM:   // std223_askYesNoThenWarp395: MT. BATTLE's course suspended (orre_seq.inc.c)
         t->seq = SEQ_SUSPEND, t->seqState = 0;
         return 0;
+    case 243: Orre_Shadow_SetState(ARG(0).u, ARG(1).u); return 0;   // std243_shadowPokemonSetState
     case 236: return Orre_CourseRun();   // the coupons earned on this run, and in its last area
     case 239: return Orre_CourseEarned((Orre_FlagValue(FLAG_COURSE_WINS) + 1) / 10);
     case N_IN_BOUNDS:
@@ -1953,6 +1952,7 @@ void Orre_Vm_Warped(void)
         sLossPending = FALSE;
         if (sSceneStory && sSceneStorySize == size)
             memcpy(st, sSceneStory, size);
+        Orre_Shadow_StatesToStory();   // (what was snagged in it is still the player's)
         MPNet_Log("orre vm: the scene's battle lost: the story as it was before it");
     }
     Orre_Vm_Stop();

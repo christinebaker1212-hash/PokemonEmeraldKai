@@ -21,7 +21,8 @@ struct OrreShadowMon
     u16 moves[4];       // its own moves (hidden while it is Shadow)
     u8 ivs[6];
     u16 evs[6];
-    u16 flags[6];       // Colosseum's story flags of its states (met, snagged, purified...)
+    u16 flags[6];       // Colosseum's story flags of its states: listed (+ 0xC), + 0xE, snagged (+ 0x12), purified
+                        // (+ 0x14), met (+ 0x16), what's known of where it is (+ 0x1C, a number)
 };
 
 // a nature's part in the heart gauge (Colosseum's PokemonSeikakuData)
@@ -30,8 +31,8 @@ struct OrreShadowNature
     u8 rate[5];         // the rate (sOrreDpRate) for sources 0-4
     u8 hyperMode[7];    // (not "hyper": a Windows macro) Hyper Mode's chance (%) by the gauge's level
     u8 call[7];         // CALL's chance (%) by the gauge's level
-    u8 disobey[6];      // Hyper Mode's ways of ignoring orders (%): its own move, the opposing trainer, its own trainer,
-                        // itself, too confused, its item
+    u8 disobey[7];      // Hyper Mode's ways of ignoring orders (%): its own move, the opposing trainer, its own trainer,
+                        // itself, too confused, its item, back to its BALL
 };
 
 // the heart gauge's sources (Colosseum's DP filters)
@@ -96,6 +97,11 @@ u32 Orre_Shadow_StoredExp(struct Pokemon *mon);
 // in 10; it lasts past the battle until CALL brings it round or it faints) and CALL (in RUN's place in ORRE's trainer
 // battles)
 bool8 Orre_Shadow_InHyper(u8 battler);
+void Orre_Shadow_StatesToStory(void);           // (a scene's story put back after a loss: what was met, snagged and purified stays)
+bool8 Orre_Shadow_IsSnagged(u8 id);
+void Orre_Shadow_SetState(u8 id, u8 value);     // std243_shadowPokemonSetState: listed, and what's known of where it is
+const u8 *Orre_Shadow_ItemRefusal(struct Pokemon *mon);   // in battle, in HYPER MODE: its words (NULL: it takes the item)
+const u8 *Orre_Shadow_BreakFree(u8 shakes);     // a snag that failed: Colosseum's words (NULL: not a snag)
 u8 Orre_Shadow_BattleCommand(u8 mode);          // the battle script's ORRE modes (constants/battle_gen4.h ORRE_*)
 u8 Orre_Shadow_HyperDisobedience(void);         // 0xFF: none (IsMonDisobedient's own rules then); else its result
 bool8 Orre_Shadow_HyperCrit(void);              // SHADOW RUSH in HYPER MODE: a critical hit this time

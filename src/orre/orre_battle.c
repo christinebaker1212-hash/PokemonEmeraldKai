@@ -174,7 +174,8 @@ static void BuildMon(struct Pokemon *mon, const u8 *r, u16 trainerId, u8 partyMa
     u8 shadow = r[3];
     u8 scaled = MP_LevelScale_TrainerMon(trainerId, level, partyMax);
     gender = r[1] == 0 ? MON_MALE : r[1] == 1 ? MON_FEMALE : MON_GENDERLESS;
-    if (shadow && Orre_Shadow_MakeEnemy(mon, shadow))
+    // (one snagged already is no longer theirs: BuildTeam leaves it out, and where it's all they have it's an ordinary one)
+    if (shadow && !Orre_Shadow_IsSnagged(shadow) && Orre_Shadow_MakeEnemy(mon, shadow))
     {
         // (Colosseum's Shadow table has the rest: its level raised with its trainer's team when scaling is on)
         if (scaled > GetMonData(mon, MON_DATA_LEVEL))
@@ -216,6 +217,12 @@ static void BuildMon(struct Pokemon *mon, const u8 *r, u16 trainerId, u8 partyMa
     CalculateMonStats(mon);
 }
 
+static bool8 TeamGoesOn(u16 first, u8 i)
+{
+    const u8 *r = i + 1 < PARTY_SIZE ? Rec(TMONS, TMON_COUNT, TMON_SIZE, first + i + 1) : NULL;
+    return r != NULL && Be16(r + 0xA) != SPECIES_NONE && Be16(r + 0xA) <= SPECIES_CHIMECHO;
+}
+
 static u8 BuildTeam(u8 which, u16 coloTrainer, u16 trainerId)
 {
     const u8 *t = Rec(TRAINERS, TRAINER_COUNT, TRAINER_SIZE, coloTrainer), *r;
@@ -233,6 +240,10 @@ static u8 BuildTeam(u8 which, u16 coloTrainer, u16 trainerId)
     {
         r = Rec(TMONS, TMON_COUNT, TMON_SIZE, first + i);
         if (r == NULL || Be16(r + 0xA) == SPECIES_NONE || Be16(r + 0xA) > SPECIES_CHIMECHO)
+            continue;
+        // (a Shadow Pokémon snagged already isn't theirs any more, met again after a loss put the scene back; Colosseum's
+        // own rematches have a battle without it. Its trainer keeps an ordinary one if it's all they have)
+        if (r[3] && Orre_Shadow_IsSnagged(r[3]) && (n > 0 || TeamGoesOn(first, i)))
             continue;
         BuildMon(&sTeam[which][n++], r, trainerId, partyMax);
     }
