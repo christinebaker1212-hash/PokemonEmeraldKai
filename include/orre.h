@@ -107,6 +107,7 @@ void Orre_Npc_SetShown(u32 index, bool8 show);
 void Orre_TilePic(u16 *out, const u8 *gfx, u32 w, u32 h, const u16 *pal, bool8 flip);
 void Orre_HeroOnBike(u32 thing);   // the player's look on Colosseum's bike (src/orre/orre_opening.c)
 void Orre_Npc_SetPosition(u32 group, u32 index, float x, float y, float z);
+void Orre_Npc_HeroOffRide(void);
 u8 Orre_Npc_LocalId(u32 group, u32 index);
 const char *Orre_Npc_Model(u32 group, u32 index);   // a prop's model (NULL: a sprite, or no one)
 void Orre_Npc_SetAngle(u32 group, u32 index, float degrees);

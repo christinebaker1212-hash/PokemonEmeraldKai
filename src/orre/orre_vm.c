@@ -1477,7 +1477,11 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
         if (ThingOfRes(ARG(1).u))
             O3D_Ride(Orre_Npc_LocalId(1, ARG(0).u), ThingOfRes(ARG(1).u), ARG(2).u);
         return 0;
-    case 168: O3D_RideOff(Orre_Npc_LocalId(ARG(0).u, ARG(1).u)); return 0;
+    case 168:
+        O3D_RideOff(Orre_Npc_LocalId(ARG(0).u, ARG(1).u));
+        if (ARG(0).u == 0 && ARG(1).u == 100)
+            Orre_Npc_HeroOffRide();
+        return 0;
     case 221:   // mapObjectLinkParticles(MODEL, PARTICLES, JOINT): the ending's helicopter burning
         if (ThingOfRes(ARG(0).u))
             O3D_Effect(0, O3D_FX_FIRE, 0, 0, 0, 40.0f, 0, ThingOfRes(ARG(0).u));

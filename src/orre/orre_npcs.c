@@ -378,6 +378,13 @@ void Orre_Npc_SetShown(u32 index, bool8 show)
 }
 
 // Colosseum's place (x, z): the tile it's on
+// The player got off what a scene had them ride (std168: the UFO, a lift, a train): the place they're put next is where
+// it stopped, though the field has a wall there (over the drop at the UFO's landings)
+static bool8 sHeroOffRide;
+void Orre_Npc_HeroOffRide(void) { sHeroOffRide = TRUE; }
+// A scene put or walked the player where they are: a touch spot there waits until they've left it and come back
+static bool8 sHeroByScene;
+
 void Orre_Npc_SetPosition(u32 group, u32 index, float x, float y, float z)
 {
     struct Npc *n;
@@ -392,8 +399,11 @@ void Orre_Npc_SetPosition(u32 group, u32 index, float x, float y, float z)
         // landing moves it: never onto a wall)
         struct ObjectEvent *o = &gObjectEvents[gPlayerAvatar.objectEventId];
         s32 dx = tx + MAP_OFFSET - o->currentCoords.x, dy = ty + MAP_OFFSET - o->currentCoords.y;
-        if ((dx || dy) && !MapGridGetCollisionAt(tx + MAP_OFFSET, ty + MAP_OFFSET))
+        bool8 anywhere = sHeroOffRide;
+        sHeroOffRide = FALSE;
+        if ((dx || dy) && (anywhere || !MapGridGetCollisionAt(tx + MAP_OFFSET, ty + MAP_OFFSET)))
         {
+            sHeroByScene = TRUE;
             MoveCameraAndRedrawMap(dx, dy);
             MoveObjectEventToMapCoords(o, tx + MAP_OFFSET, ty + MAP_OFFSET);
             MPNet_Log("orre npcs: the player put at %d,%d", tx, ty);
@@ -738,7 +748,7 @@ bool8 Orre_Npc_Done(u32 group, u32 index)
     if (!ScriptMovement_IsObjectMovementFinished(localId, gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->location.mapGroup))
         return FALSE;
     if (group == 0 && index == NPC_HERO)
-        sHeroWalking = FALSE;
+        sHeroWalking = FALSE, sHeroByScene = TRUE;
     else
         Of(index)->walking = FALSE;
     {
@@ -1198,8 +1208,12 @@ void Orre_Touch_Frame(void)
     s16 x = p->currentCoords.x - MAP_OFFSET, y = p->currentCoords.y - MAP_OFFSET;
     float cx, cz;
     s32 i, at = -1;
+    sHeroOffRide = FALSE;
     if (x == sX && y == sY)
+    {
+        sHeroByScene = FALSE;
         return;
+    }
     // (a way out's tile: Kai's trigger there, the world map, goes first: it starts as the step ends, later in the frame
     // than this. Colosseum's exits are the floor's own, and the spot's script only speaks when the story keeps the
     // player in: starting first, it had the trigger never fire. PHENAC's west and east ways out never opened the map)
@@ -1229,7 +1243,9 @@ void Orre_Touch_Frame(void)
             break;
         }
     }
-    if (at >= 0 && at != sInside && !ScriptContext_IsEnabled())
+    if (sHeroByScene)
+        sHeroByScene = FALSE;
+    else if (at >= 0 && at != sInside && !ScriptContext_IsEnabled())
     {
         gSpecialVar_0x8004 = at;
         ScriptContext_SetupScript(Orre_EventScript_Touch);
