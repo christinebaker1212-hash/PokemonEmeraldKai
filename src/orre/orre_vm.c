@@ -44,6 +44,7 @@
 #include "constants/species.h"
 #include "constants/songs.h"
 #include "sound.h"
+#include "save.h"
 #include "money.h"
 #include "pokemon.h"
 #include "orre_shadow.h"
@@ -121,6 +122,7 @@ struct Thread
     u32 moveGroup, moveIndex;   // W_MOVE: the person whose walk it waits for
     u8 seq, slot, giveState;   // Colosseum's own C for this step (orre_seq.inc.c), the party slot chosen
     s32 seqState, v[4];
+    bool8 course;         // W_BATTLE: MT. BATTLE's course for coupons (orre_seq.inc.c)
     bool8 uses;           // SCREEN_CHOICE: the items that work here (sUse), not messages
     u8 screen, shop;      // W_SCREEN: the screen asked for (SCREEN_*), Colosseum's shop number
     u32 choices[8];       // SCREEN_CHOICE: the choices' messages (std199_menuDisplayCustomMenu)
@@ -472,11 +474,13 @@ static const struct { u16 n; u8 ret; } sQuiet[] = {
     {243, 0}, {111, 0}, {49, 0}, {189, 0},
     {196, 0}, {166, 0},
     {225, 0}, {246, 0},   // (the party noted for a challenge's check; the save's continue point: Kai's save)
-    {223, 0}, {236, 0}, {239, 0},   // (MT. BATTLE's rest stops: save and quit (Kai saves any time); POKe COUPONS: not yet)
 };
 
+#define FLAG_COURSE 0x8AE          // MT. BATTLE's course for coupons: 0 the story's, 1 single, 2 double
+#define FLAG_COURSE_WINS 0xB59
 #define ROOM_MT_BATTLE_PC 75   // (D2_pc_1F: MT. BATTLE's reception)
 #define ROOM_PCBOX_MENU 913    // (Colosseum's menu rooms: the PC's boxes)
+#define ROOM_MT_BATTLE_TOP 95      // (D2_crater_colo)
 #define COLO_TIME_FLUTE 537
 
 // std217's gifts as Colosseum makes them (heroPokemonGetPrasle / GetHouou): species, level, its OT's name (a message)
@@ -1060,7 +1064,12 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
     case N_FLAG_GET: return Orre_FlagValue(ARG(0).u);
     case N_FLAG_SET1: Orre_SetFlag(ARG(0).u, TRUE); return 0;   // (the decomp's names are swapped: orre_story.c)
     case N_FLAG_SET0: Orre_SetFlag(ARG(0).u, FALSE); return 0;
-    case N_FLAG_SET: Orre_SetFlagValue(ARG(0).u, ARG(1).u); return 0;
+    case N_FLAG_SET:
+        Orre_SetFlagValue(ARG(0).u, ARG(1).u);
+        // (a new challenge at the reception with SOMEK beaten: the course for coupons)
+        if (sRoom == ROOM_MT_BATTLE_PC && ARG(0).u == 0xA45 && ARG(1).u == 0 && Orre_Flag(0xDE0) && Orre_FlagValue(FLAG_COURSE) == 0)
+            t->seq = SEQ_COURSE, t->seqState = 0;
+        return 0;
     case N_TALK:
         Orre_Npc_TalkStart(ARG(0).u, ARG(1).u);
         SpeakerName(ARG(0).u, ARG(1).u);
@@ -1229,7 +1238,13 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
         else if (ARG(0).u)
             MPNet_Log("orre vm: floorLink %u: not a map", ARG(0).u);
         return 0;
-    case N_MT_BATTLE_LEAVE:   // std229_mapLoad395: leaving MT. BATTLE's course (its menu room 917 sends the player back
+    case N_MT_BATTLE_LEAVE:
+        if (CourseOn())
+        {
+            t->seq = SEQ_COURSE_END, t->seqState = 0;
+            return 0;
+        }
+        // std229_mapLoad395: leaving MT. BATTLE's course (its menu room 917 sends the player back
         if (O3D_RoomEntry(ROOM_MT_BATTLE_PC, 0, &sWarpMap, &sWarpX, &sWarpY))   // to the reception)
         {
             sLinked = TRUE, sLinkEntry = 0;
@@ -1352,9 +1367,11 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
                     t->child = &sThreads[i], t->childId = sThreads[i].scriptId, t->wait = W_THREAD;
             return 0;
         }
-    case N_SAVE_COLOSSEUM:   // std223_askYesNoThenWarp395: save, then a colosseum's challenge (menu room 917)
-        MPNet_Log("orre vm: a colosseum's challenge (not converted yet)");
+    case N_SAVE_COLOSSEUM:   // std223_askYesNoThenWarp395: MT. BATTLE's course suspended (orre_seq.inc.c)
+        t->seq = SEQ_SUSPEND, t->seqState = 0;
         return 0;
+    case 236: return Orre_CourseRun();   // the coupons earned on this run, and in its last area
+    case 239: return Orre_CourseEarned((Orre_FlagValue(FLAG_COURSE_WINS) + 1) / 10);
     case N_IN_BOUNDS:
         if (ARG(0).u == 0 && ARG(1).u == 100)   // (the hero)
             return HeroInBox(ARG(2).f, ARG(3).f, ARG(4).f, ARG(5).f);
@@ -1370,6 +1387,11 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
         return 0;
     case N_FIGHT_START:
     case N_FIELD_START:
+        if (CourseOn() && sRoom > ROOM_MT_BATTLE_PC && sRoom <= ROOM_MT_BATTLE_TOP)
+        {
+            t->seq = SEQ_COURSE_BATTLE, t->seqState = 0;
+            return 0;
+        }
         t->battle = ARG(0).u;
         t->wait = W_BATTLE;
         if (!t->holds)
@@ -1778,7 +1800,7 @@ static void Poll(struct Thread *t)
         {
             // (while Orre_EventScript_VmHold waits: the battle; after it the hold goes on, VAR_RESULT 2, and the
             // battle's end gives the thread its result: Orre_VmBattleDone)
-            if (Orre_PrepareBattle(t->battle))
+            if (t->course ? Orre_PrepareCourse(Orre_FlagValue(FLAG_COURSE), Orre_FlagValue(FLAG_COURSE_WINS)) : Orre_PrepareBattle(t->battle))
             {
                 sHolding = FALSE;
                 BattleSetup_StartOrreBattle();
@@ -1996,6 +2018,8 @@ void Orre_Vm_RoomEntered(void)
     LoadRoomBank(file);
     Orre_Npcs_RoomEntered(room);
     Orre_Treasure_RoomEntered(room);
+    if (CourseOn() && (room <= ROOM_MT_BATTLE_PC || room > ROOM_MT_BATTLE_TOP))
+        CoursePay();   // (off the mountain any other way: the run is over)
     if ((floor = FloorOf(room)) == NULL || sRoomBank.d == NULL)
         return;
     {

@@ -3872,7 +3872,8 @@ static void Cmd_getexp(void)
               | BATTLE_TYPE_SAFARI
               | BATTLE_TYPE_BATTLE_TOWER
               | BATTLE_TYPE_EREADER_TRAINER))
-            || U3D_Subway_InBattle())   // Moemon Kai: UNOVA's BATTLE SUBWAY gives none (src/unova/u3d_subway.c)
+            || U3D_Subway_InBattle()   // Moemon Kai: UNOVA's BATTLE SUBWAY gives none (src/unova/u3d_subway.c)
+            || Orre_CourseBattle())    // ... and MT. BATTLE's course for coupons (src/orre/orre_battle.c)
         {
             gBattleScripting.getexpState = 6; // goto last case
         }

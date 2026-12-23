@@ -146,6 +146,19 @@ static void TextInto(u8 *out, u32 msg, u32 n)
     out[i] = EOS;
 }
 
+// MT. BATTLE's course for POKe COUPONS (orre_seq.inc.c SeqCourse*): Colosseum's Battle Mode run of it, a hundred
+// trainers of its own, Single Battles or Double. 0 no such battle, else 1 single / 2 double; its trainers' POKeMON are
+// at least the party's highest level (menuCB_GetMaxLevel), each battle pays nothing but the run's coupons
+#define COURSE_TRAINERS 559       // (main.dol 0x802EE618 + 0x60: 559-658 the singles', 659-758 the doubles')
+static u8 sCourse;
+static u32 sCourseWins;
+static u8 sCourseLevel;
+
+bool8 Orre_CourseBattle(void)
+{
+    return sCourse != 0;
+}
+
 static u16 Item(u16 coloItem)
 {
     return Orre_KaiItem(coloItem);
@@ -174,6 +187,8 @@ static void BuildMon(struct Pokemon *mon, const u8 *r, u16 trainerId, u8 partyMa
     }
     if (scaled + gMpEnemyLevelBonus > level)
         level = min(MAX_LEVEL, scaled + gMpEnemyLevelBonus);
+    if (sCourse && level < sCourseLevel)
+        level = sCourseLevel;
     CreateMonWithGenderNatureLetter(mon, species, level, 0, gender, nature, 0);
     for (i = 0; i < NUM_STATS; i++)
     {
@@ -380,7 +395,7 @@ u32 Orre_Money(u16 trainerId)
 {
     const u8 *t = Rec(TRAINERS, TRAINER_COUNT, TRAINER_SIZE, sColoTrainer[trainerId == TRAINER_ORRE_B]), *k;
     u32 best = 0, i, rate;
-    if (t == NULL || (k = Rec(KINDS, KIND_COUNT, KIND_SIZE, Be16(t + 2))) == NULL)
+    if (sCourse || t == NULL || (k = Rec(KINDS, KIND_COUNT, KIND_SIZE, Be16(t + 2))) == NULL)
         return 0;
     rate = Be16(k);
     for (i = 0; i < PARTY_SIZE; i++)
@@ -506,6 +521,35 @@ bool8 Orre_PrepareBattle(u16 battle)
     return TRUE;
 }
 
+// Battle WINS (0-99) of MT. BATTLE's course for coupons, KIND 1 single, 2 double
+bool8 Orre_PrepareCourse(u8 kind, u32 wins)
+{
+    u32 i;
+    bool8 doubles;
+    u8 able = 0;
+    if (wins > 99)
+        wins = 99;
+    sCourse = kind, sCourseWins = wins, sCourseLevel = 1;
+    for (i = 0; i < PARTY_SIZE; i++)
+        if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES) != SPECIES_NONE && !GetMonData(&gPlayerParty[i], MON_DATA_IS_EGG))
+        {
+            able += GetMonData(&gPlayerParty[i], MON_DATA_HP) != 0;
+            if (GetMonData(&gPlayerParty[i], MON_DATA_LEVEL) > sCourseLevel)
+                sCourseLevel = GetMonData(&gPlayerParty[i], MON_DATA_LEVEL);
+        }
+    doubles = kind == 2 && able >= 2;
+    if (!SetTrainer(0, COURSE_TRAINERS + (kind == 2 ? 100 : 0) + wins, doubles))
+    {
+        sCourse = 0;
+        return FALSE;
+    }
+    sBattle = 522 + (kind == 2);   // (Colosseum's 0x20A / 0x20B)
+    gTrainerBattleOpponent_A = TRAINER_ORRE_A;
+    gTrainerBattleOpponent_B = 0;
+    gBattleTypeFlags = BATTLE_TYPE_TRAINER | (doubles ? BATTLE_TYPE_DOUBLE : 0);
+    return TRUE;
+}
+
 // ---- the battle's song, Colosseum's own (fightEncountGetBgmSndDataId): the battle's (+ 0xC), else its battle
 // floor's (+ 4 its row of the battle floors, .data 0x8F974, 24 bytes: + 0xC), else its first trainer's kind's
 // (+ 8), else none. A sound id of Colosseum's table (include/orre_sound.h)
@@ -520,6 +564,8 @@ static u32 BattleSong(void)
     u32 id, i;
     if (b == NULL || sBattle == 0)
         return 0;
+    if (sCourse)
+        return sCourseWins < 30 ? 0x1A : sCourseWins < 60 ? 0x17 : sCourseWins < 99 ? 0x18 : 0x3D5;
     if ((id = Be32(b + 0xC)) != 0)
         return id;
     if (Be16(b + 4) < FIGHT_FLOOR_ROWS && sData != NULL
@@ -570,6 +616,8 @@ bool8 Orre_BattleSongOn(void)
 bool8 Orre_BattleLossWhitesOut(void)
 {
     const u8 *b = Rec(BATTLES, BATTLE_COUNT, BATTLE_SIZE, sBattle);
+    if (sCourse)
+        return FALSE;
     return b == NULL || b[2] != 0;
 }
 
@@ -578,6 +626,7 @@ void Orre_BattleEnded(bool8 won)
     sResult = won ? ORRE_BATTLE_WON : ORRE_BATTLE_LOST;
     MPNet_Log("orre: battle %d %s", sBattle, won ? "won" : "lost");
     sBattle = 0;
+    sCourse = 0;
     sBattleSong = FALSE;
     Orre_Vm_RoomSound();   // (Colosseum's floorStartSoundScript: the room's song and wind again)
     Orre_People_BattleEnd();

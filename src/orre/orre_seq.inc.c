@@ -3,7 +3,7 @@
 // at the RELIC STONE. Each is a step function over the thread's waits, its words Colosseum's own (message numbers), its
 // screens Kai's. A sequence a script asked for hands its result back to the script; one the field started ends its thread.
 
-enum { SEQ_NONE, SEQ_TREASURE, SEQ_RATER, SEQ_DAYCARE, SEQ_DELETER, SEQ_BERRIES, SEQ_FLUTE, SEQ_GIVE, SEQ_COUPONS };
+enum { SEQ_NONE, SEQ_TREASURE, SEQ_RATER, SEQ_DAYCARE, SEQ_DELETER, SEQ_BERRIES, SEQ_FLUTE, SEQ_GIVE, SEQ_COUPONS, SEQ_COURSE, SEQ_COURSE_BATTLE, SEQ_COURSE_END, SEQ_SUSPEND };
 
 u8 MP_OrreDaycare_Levels(void);
 bool8 MP_OrreDaycare_Has(struct BoxPokemon **mon);
@@ -380,6 +380,97 @@ static void SeqCoupons(struct Thread *t)
     SEQ_FINISH
 }
 
+// ---- MT. BATTLE for POKe COUPONS: Colosseum's Battle Mode run of the mountain, played in the story's own rooms, whose
+// scripts have its scenes and words (flag 0x8AE: 0 the story's, 1 Single Battles, 2 Double). Colosseum starts it from
+// its main menu; here it's what an "entirely new challenge" at the reception is once SOMEK was beaten: the story's
+// coupons are paid once, too few for the dearer prizes
+static bool8 CourseOn(void)
+{
+    return Orre_FlagValue(FLAG_COURSE) != 0;
+}
+
+static void SeqCourse(struct Thread *t)
+{
+    SEQ_BEGIN
+    t->choices[0] = 15655, t->choices[1] = 15656, t->nchoices = 2;   // (SINGLE BATTLE, DOUBLE BATTLE)
+    SCREEN(SCREEN_CHOICE);
+    Orre_SetFlagValue(FLAG_COURSE, t->st[t->sp - 1].u == 1 ? 2 : 1);
+    Orre_SetFlagValue(FLAG_COURSE_WINS, 0);
+    Orre_SetFlagValue(0xAFC, 0);
+    Orre_SetFlagValue(0xB11, 0);
+    Orre_SetFlagValue(0xDE1, 0);
+    Orre_CourseSetRun(0);
+    MPNet_Log("orre vm: MT. BATTLE's course for coupons (%s)", Orre_FlagValue(FLAG_COURSE) == 1 ? "single" : "double");
+    SEQ_FINISH
+}
+
+// The run over (stopped at a rest stop, lost or won): its coupons, and the reception
+static void CoursePay(void)
+{
+    if (CourseOn() && Orre_CourseRun() > 0)
+        Orre_AddCoupons(Orre_CourseRun());
+    Orre_CourseSetRun(0);
+    Orre_SetFlagValue(FLAG_COURSE, 0);
+}
+
+static void SeqCourseEnd(struct Thread *t)
+{
+    SEQ_BEGIN
+    if (CourseOn() && Orre_CourseRun() > 0)
+    {
+        SeqWords(0x2F, Orre_CourseRun());
+        OrreSound_Play(972, 0xFF, FALSE);
+        SAY(21335);
+    }
+    CoursePay();
+    HealPlayerParty();
+    HideFieldMessageBox();
+    if (O3D_RoomEntry(ROOM_MT_BATTLE_PC, 0, &sWarpMap, &sWarpX, &sWarpY))
+    {
+        sLinked = TRUE, sLinkEntry = 0;
+        t->seq = SEQ_NONE;
+        SeqScreen(t, SCREEN_WARP);
+        return;
+    }
+    SEQ_FINISH
+}
+
+static void SeqCourseBattle(struct Thread *t)
+{
+    u32 wins = Orre_FlagValue(FLAG_COURSE_WINS);
+    SEQ_BEGIN
+    t->course = TRUE, t->wait = W_BATTLE;
+    if (!t->holds)
+        Hold(t);
+    AWAIT;
+    t->course = FALSE;
+    HealPlayerParty();   // (each battle starts with the party as it entered)
+    if (Orre_BattleResult() == ORRE_BATTLE_WON && (wins + 1) % 10 == 0)
+        Orre_CourseSetRun(Orre_CourseRun() + Orre_CourseEarned((wins + 1) / 10));
+    if (Orre_BattleResult() != ORRE_BATTLE_WON || wins >= 99)
+    {
+        t->seq = SEQ_COURSE_END, t->seqState = 0;
+        return;
+    }
+    SEQ_FINISH
+}
+
+// std223: "Would you like to suspend your game?": saved here, the run goes on from this spot whenever it's loaded
+static void SeqSuspend(struct Thread *t)
+{
+    SEQ_BEGIN
+    ASK(15430);
+    if (YES)
+    {
+        ShowMessage(t, 15365, FALSE);
+        PAUSE(30);
+        TrySavingData(SAVE_NORMAL);
+        PlaySE(SE_SAVE);
+        SAY(15366);
+    }
+    SEQ_FINISH
+}
+
 static void SeqStep(struct Thread *t)
 {
     switch (t->seq)
@@ -392,6 +483,10 @@ static void SeqStep(struct Thread *t)
     case SEQ_FLUTE: SeqFlute(t); break;
     case SEQ_GIVE: SeqGiven(t); break;
     case SEQ_COUPONS: SeqCoupons(t); break;
+    case SEQ_COURSE: SeqCourse(t); break;
+    case SEQ_COURSE_BATTLE: SeqCourseBattle(t); break;
+    case SEQ_COURSE_END: SeqCourseEnd(t); break;
+    case SEQ_SUSPEND: SeqSuspend(t); break;
     default: SeqEnd(t); break;
     }
 }

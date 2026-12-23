@@ -161,6 +161,44 @@ u32 Orre_FileAsk(u32 colo)
 
 // ---- POKe COUPONS (Colosseum's scriptAddPokecoupon: those held, and all ever earned for MT. BATTLE's titles)
 
+// ---- MT. BATTLE's course for coupons (Colosseum's Battle Mode run: toolentry.c couponCalcEarned): what the run has
+// earned so far (16 of Kai's flags), paid when it ends
+#define KAI_RUN 0xF78
+
+s32 Orre_CourseRun(void)
+{
+    u32 i, v = 0;
+    for (i = 0; i < 16; i++)
+        v |= Orre_Flag(KAI_RUN + i) << i;
+    return v;
+}
+
+void Orre_CourseSetRun(s32 v)
+{
+    u32 i;
+    v = min(v, 0xFFFF);
+    for (i = 0; i < 16; i++)
+        Orre_SetFlag(KAI_RUN + i, (v >> i) & 1);
+}
+
+// AREA AREA (1-10) won: its coupons, 0.85 times for each of the strongest legends in the party
+s32 Orre_CourseEarned(u32 area)
+{
+    static const u16 sArea[11] = {0, 50, 100, 200, 400, 800, 1600, 1800, 2000, 3000, 5000};
+    static const u16 sLegends[] = {
+        SPECIES_MEW, SPECIES_MEWTWO, SPECIES_HO_OH, SPECIES_LUGIA, SPECIES_ENTEI, SPECIES_RAIKOU, SPECIES_SUICUNE,
+        SPECIES_CELEBI, SPECIES_KYOGRE, SPECIES_GROUDON, SPECIES_LATIAS, SPECIES_LATIOS, SPECIES_REGICE, SPECIES_REGISTEEL,
+        SPECIES_REGIROCK, SPECIES_RAYQUAZA, SPECIES_JIRACHI, SPECIES_DEOXYS, SPECIES_MOLTRES, SPECIES_ZAPDOS, SPECIES_ARTICUNO,
+    };
+    float v = 1.0f;
+    u32 i, k;
+    for (i = 0; i < PARTY_SIZE; i++)
+        for (k = 0; k < ARRAY_COUNT(sLegends); k++)
+            if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES) == sLegends[k])
+                v *= 0.85f;
+    return (s32)(v * sArea[min(area, 10)]);
+}
+
 u32 Orre_Coupons(void)
 {
     return KaiValue(KAI_COUPONS, 24);

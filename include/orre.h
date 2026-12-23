@@ -62,6 +62,8 @@ struct Pokemon;
 #define ORRE_BATTLE_LOST 1
 u16 Orre_BattleCount(void);
 u16 Orre_BattleCurrent(void);   // Colosseum's battle under way (0: none)
+bool8 Orre_CourseBattle(void);                 // MT. BATTLE's course for coupons: no EXP, no money
+bool8 Orre_PrepareCourse(u8 kind, u32 wins);
 bool8 Orre_PrepareBattle(u16 battle);          // the battle's opponents set (gTrainerBattleOpponent_A / _B, flags)
 bool8 Orre_IsTrainer(u16 trainerId);
 const u8 *Orre_ClassName(u16 trainerId);       // (battle_message.c)
@@ -150,6 +152,9 @@ bool8 Orre_AddItem(u32 colo, s32 count);
 void Orre_Items_Sync(void);
 u32 Orre_FileText(u32 colo);
 u32 Orre_FileAsk(u32 colo);
+s32 Orre_CourseRun(void);
+void Orre_CourseSetRun(s32 v);
+s32 Orre_CourseEarned(u32 area);
 u32 Orre_Coupons(void);
 u32 Orre_CouponsTotal(void);
 u32 Orre_AddCoupons(s32 delta);
