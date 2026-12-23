@@ -22,6 +22,8 @@
 #include "mp.h"
 #include "mp_region.h"
 #include "mp_tcard.h"
+#include "orre.h"
+#include "orre_shadow.h"
 #include "aw_file.h"   // (sidecars written in the background: src/platform/aw_file.c)
 
 extern char gPlatformSavePath[512];
@@ -615,6 +617,13 @@ void MP_CardView_FillOwn(struct MpCardView *v)
         if (MP_Region_Cleared(r))
             v->cleared |= 1 << r;
     }
+    // ORRE's three stars: its story seen to the end, all 48 Shadow POKéMON snagged, all purified
+    if (Orre_Flag(0x478))
+        v->cleared |= TCARD_ORRE_STORY;
+    if (Orre_Shadow_CountOf(0) >= Orre_Shadow_Count())
+        v->cleared |= TCARD_ORRE_SNAGGED;
+    if (Orre_Shadow_CountOf(1) >= Orre_Shadow_Count())
+        v->cleared |= TCARD_ORRE_PURIFIED;
     v->linkWins = GetGameStat(GAME_STAT_LINK_BATTLE_WINS) > 9999 ? 9999 : GetGameStat(GAME_STAT_LINK_BATTLE_WINS);
     v->linkLosses = GetGameStat(GAME_STAT_LINK_BATTLE_LOSSES) > 9999 ? 9999 : GetGameStat(GAME_STAT_LINK_BATTLE_LOSSES);
     v->trades = GetGameStat(GAME_STAT_POKEMON_TRADES) > 9999 ? 9999 : GetGameStat(GAME_STAT_POKEMON_TRADES);
@@ -755,6 +764,12 @@ u8 MP_CardView_Stars(const struct MpCardView *v, u8 region)
             stars++;
     }
     return stars;
+}
+
+u8 MP_CardView_OrreStars(const struct MpCardView *v)
+{
+    return ((v->cleared & TCARD_ORRE_STORY) != 0) + ((v->cleared & TCARD_ORRE_SNAGGED) != 0)
+         + ((v->cleared & TCARD_ORRE_PURIFIED) != 0);
 }
 
 // ----------------------------------------------------------------------------------------------------- friends

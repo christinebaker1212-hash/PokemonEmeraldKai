@@ -30,6 +30,8 @@
 #include "constants/game_stat.h"
 #include "mp_qzphone.h"
 #include "s3d_contest.h"
+#include "orre.h"
+#include "orre_shadow.h"
 #include "s3d_underground.h"
 
 s32 MP_Gatcha_Pulls(void);
@@ -55,6 +57,8 @@ enum {
     AK_NATRANGE, // caught POKéMON numbered 1 to arg in the national POKéDEX (KANTO's 151, JOHTO's 251)
     AK_VARGE,    // a var at a value or past it (arg: VC_*)
     AK_FLAGRANGE,// how many flags of a run are set (arg: FR_*)
+    AK_ORRE,     // one of ORRE's story flags (arg: Colosseum's number, or Kai's past 0xF00: orre_story.c)
+    AK_ORRESHADOW,   // ORRE's Shadow POKéMON (arg: 0 snagged, 1 purified)
     AK_FUNC,     // counted by a region's own code (arg: FN_*)
 };
 
@@ -63,13 +67,13 @@ enum {
 // each get a copy counted only there (RegionCopy below); the region tabs (HOENN, JOHTO...) hold its own feats.
 enum { C_JOURNEY, C_BATTLE, C_CATCH, C_HOENN, C_TOGETHER, C_EXTRAS, C_CARDS, C_YUGIOH, C_MAGIC, C_TRIAD, C_DANCE, C_JOHTO, C_KANTO, C_SINNOH, C_STADIUM,
        C_BATTLE_J, C_CATCH_J, C_TOGETHER_J, C_EXTRAS_J, C_BATTLE_K, C_CATCH_K, C_TOGETHER_K, C_EXTRAS_K,
-       C_BATTLE_S, C_CATCH_S, C_TOGETHER_S, C_EXTRAS_S, C_UNOVA, C_BATTLE_U, C_CATCH_U, C_TOGETHER_U, C_EXTRAS_U,
+       C_BATTLE_S, C_CATCH_S, C_TOGETHER_S, C_EXTRAS_S, C_UNOVA, C_BATTLE_U, C_CATCH_U, C_TOGETHER_U, C_EXTRAS_U, C_ORRE,
        NUM_ACH_CATS };
 #define C_GONE 0xFF   // a row kept only so later rows keep their number (TRAINER CARD titles are numbers): never listed
 static const char *const sCatNames[NUM_ACH_CATS] = {"JOURNEY", "HOENN BATTLE", "HOENN CATCHING", "HOENN", "HOENN TOGETHER", "HOENN EXTRAS", "CARDS", "YU-GI-OH!", "MAGIC", "TRIPLE TRIAD", "DANCE", "JOHTO", "KANTO", "SINNOH", "STADIUM",
                                                     "JOHTO BATTLE", "JOHTO CATCHING", "JOHTO TOGETHER", "JOHTO EXTRAS", "KANTO BATTLE", "KANTO CATCHING", "KANTO TOGETHER", "KANTO EXTRAS",
                                                     "SINNOH BATTLE", "SINNOH CATCHING", "SINNOH TOGETHER", "SINNOH EXTRAS",
-                                                    "UNOVA", "UNOVA BATTLE", "UNOVA CATCHING", "UNOVA TOGETHER", "UNOVA EXTRAS"};
+                                                    "UNOVA", "UNOVA BATTLE", "UNOVA CATCHING", "UNOVA TOGETHER", "UNOVA EXTRAS", "ORRE"};
 // The tabs a region has: its own, then its BATTLE, CATCHING, TOGETHER and EXTRAS (G_*), by region
 enum { G_REGION, G_BATTLE, G_CATCH, G_TOGETHER, G_EXTRAS, NUM_ACH_GROUPS };
 static const u8 sGroupCats[NUM_ACH_GROUPS][REGION_COUNT] = {
@@ -664,6 +668,25 @@ static const struct Achievement sAch[] = {
     {"sprintgold", "TOWER TYCOON PRINT", "Earn the BATTLE TOWER's gold print.", AK_VARGE, VC_SINNOH_GOLD, 1, 2, C_SINNOH},
     {"svilla", "DREAM VILLA", "Furnish the VILLA with all 20 pieces.", AK_FLAGRANGE, FR_SINNOH_VILLA, 20, 2, C_SINNOH},
     {"sdex", "SINNOH COMPLETE", "Show PROF. ROWAN a complete SINNOH POK~DEX.", AK_FLAG, 0x3700, 1, 2, C_SINNOH},
+    // ---- ORRE (a post-game place, not one of the regions: a tab of its own). The flags are the ones Colosseum's own
+    // scripts set once each is beaten
+    {"osnag", "SNAG MACHINE", "Take the SNAG MACHINE to ORRE.", AK_ORRE, ORRE_FLAG_SNAG_MACHINE, 1, 0, C_ORRE},
+    {"osnag1", "SNAGGED!", "Snag a Shadow POK~MON.", AK_ORRESHADOW, 0, 1, 0, C_ORRE},
+    {"osnag10", "SNAG STAR", "Snag 10 Shadow POK~MON.", AK_ORRESHADOW, 0, 10, 0, C_ORRE},
+    {"osnag25", "NO ONE LEFT BEHIND", "Snag 25 Shadow POK~MON.", AK_ORRESHADOW, 0, 25, 1, C_ORRE},
+    {"osnag48", "EVERY LAST ONE", "Snag all 48 of CIPHER's Shadow POK~MON.", AK_ORRESHADOW, 0, 48, 2, C_ORRE},
+    {"opure1", "THE DOOR OPENS", "Purify a Shadow POK~MON.", AK_ORRESHADOW, 1, 1, 0, C_ORRE},
+    {"opure10", "OPEN HEARTS", "Purify 10 Shadow POK~MON.", AK_ORRESHADOW, 1, 10, 1, C_ORRE},
+    {"opure25", "LIGHT IN THE DARK", "Purify 25 Shadow POK~MON.", AK_ORRESHADOW, 1, 25, 2, C_ORRE},
+    {"opure48", "NO SHADOWS LEFT", "Purify all 48 of CIPHER's Shadow POK~MON.", AK_ORRESHADOW, 1, 48, 2, C_ORRE},
+    {"ojusty", "PRE GYM", "Beat JUSTY at PHENAC's PRE GYM.", AK_ORRE, 1055, 1, 0, C_ORRE},
+    {"omirorb", "LAST DANCE", "Beat MIROR B. in PYRITE's cave.", AK_ORRE, 1043, 1, 0, C_ORRE},
+    {"odakim", "MOUNTAIN TOP", "Beat DAKIM on MT. BATTLE.", AK_ORRE, 2678, 1, 1, C_ORRE},
+    {"ovenus", "OFF THE AIR", "Beat VENUS in THE UNDER.", AK_ORRE, 1098, 1, 1, C_ORRE},
+    {"oein", "LAB CLOSED", "Beat EIN in the SHADOW POK~MON LAB.", AK_ORRE, 2642, 1, 1, C_ORRE},
+    {"ostory", "ORRE'S HERO", "Bring down CIPHER at REALGAM TOWER.", AK_ORRE, 0x478, 1, 2, C_ORRE},
+    {"ogonzap", "GRAND THEFT HIDEOUT", "Beat GONZAP in the SNAGEM HIDEOUT.", AK_ORRE, 2602, 1, 1, C_ORRE},
+    {"osomek", "THE HUNDREDTH", "Beat all 100 TRAINERS of MT. BATTLE.", AK_ORRE, 0xDE0, 1, 2, C_ORRE},
 };
 
 #define NUM_ACH ARRAY_COUNT(sAch)
@@ -1156,6 +1179,8 @@ static s32 Progress(const struct AchView *v)
             n += FlagGet(sFlagRanges[v->arg].first + f) ? 1 : 0;
         return n;
     }
+    case AK_ORRE:    return Orre_Flag(v->arg) ? 1 : 0;
+    case AK_ORRESHADOW: return Orre_Shadow_CountOf(v->arg);
     case AK_FUNC:    return FuncCount(v->arg);
     case AK_TYPES:   return r != REGION_HOENN || split ? DexTypes(sReg.caught[r]) : 0;
     case AK_TEAM:    return r != REGION_HOENN ? sReg.team[r][TeamIndex(v->arg)] : TeamAtLevel(v->arg);
@@ -1689,7 +1714,7 @@ u16 MP_Achieve_CountIn(u8 cat, u16 *done)
 // The menu's tabs, L / R: JOURNEY, a region's own, its BATTLE / CATCHING / TOGETHER / EXTRAS, then the games'.
 // A region's tabs show the region the player is in first; SELECT goes round the regions (MP_Achieve_MenuRegion).
 static const u8 sMenuTabs[] = {C_JOURNEY, 0x80 | G_REGION, 0x80 | G_BATTLE, 0x80 | G_CATCH, 0x80 | G_TOGETHER,
-                               0x80 | G_EXTRAS, C_CARDS, C_YUGIOH, C_MAGIC, C_TRIAD, C_DANCE, C_STADIUM};
+                               0x80 | G_EXTRAS, C_CARDS, C_YUGIOH, C_MAGIC, C_TRIAD, C_DANCE, C_STADIUM, C_ORRE};
 
 static bool8 CatPlace(u8 cat, u8 *group, u8 *region)
 {

@@ -164,6 +164,17 @@ void Orre_Shadow_StatesToStory(void)
         ToStory(&sMet[i]);
 }
 
+u8 Orre_Shadow_CountOf(u8 what)
+{
+    u32 i, k;
+    u8 n = 0;
+    for (i = 0; i < sMetCount; i++)
+        if (sMet[i].flags & (what ? MET_PURIFIED : MET_SNAGGED | MET_PURIFIED))
+            for (k = 0; k < ARRAY_COUNT(sOrreShadows); k++)
+                n += sOrreShadows[k].id == sMet[i].id;
+    return n;
+}
+
 bool8 Orre_Shadow_IsSnagged(u8 id)
 {
     struct OrreMet *m = Met(id, FALSE);

@@ -111,6 +111,11 @@ enum {
 #define TCARD_TITLE_LEN 24
 #define TCARD_STICKERS 3
 #define TCARD_STICKER(bits, kind) (((bits) >> ((kind) * 3)) & 7)
+// MpCardView.cleared's bits past the regions': ORRE's stars
+#define TCARD_ORRE_STORY    0x20
+#define TCARD_ORRE_SNAGGED  0x40
+#define TCARD_ORRE_PURIFIED 0x80
+
 struct MpCardView
 {
     bool8 own;
@@ -123,7 +128,7 @@ struct MpCardView
     u8 minutes;
     u32 badges;                                 // bit region * 8 + badge
     u8 polish[REGION_COUNT * TCARD_BADGES_PER_REGION];
-    u8 cleared;                                 // bit region: its CHAMPION beaten
+    u8 cleared;                                 // bit region: its CHAMPION beaten; TCARD_ORRE_*: ORRE's stars
     u16 linkWins, linkLosses, trades;
     u8 teamCount;
     u16 team[PARTY_SIZE];
@@ -143,6 +148,7 @@ struct MpCardView
 };
 
 void MP_CardView_FillOwn(struct MpCardView *v); // (the picture is taken from the card on screen: trainer_card.c)
+u8 MP_CardView_OrreStars(const struct MpCardView *v);             // 0-3: ORRE's story, 48 snagged, 48 purified
 u8 MP_CardView_Stars(const struct MpCardView *v, u8 region);   // 0-3: the region's CHAMPION, all 8 badges, all 8 shining
 bool8 MP_CardView_HasBadge(const struct MpCardView *v, u8 region, u8 badge);
 const char *MP_TCard_TitleText(void);

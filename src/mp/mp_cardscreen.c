@@ -843,7 +843,7 @@ static void DrawProfile(SDL_Renderer *r)
     const struct MpCardView *v = &C.view;
     struct Ink ink = InkOf();
     char buf[64];
-    u8 k, total = 0, stars = 0;
+    u8 k, total = 0, stars = 0, orre;
     // the name on the label's line
     LabelText(GRID_L, GRID_HEAD_Y, TA_LEFT, v->name, TF_SMALL);
     // their picture, the numbers, the showcase POKéMON: three panels across
@@ -875,7 +875,8 @@ static void DrawProfile(SDL_Renderer *r)
     Row(82, GRID_TOP + 31, 64, "TIME", buf, TF_SMALL);
     snprintf(buf, sizeof(buf), "%u", total);
     Row(82, GRID_TOP + 45, 64, "BADGES", buf, TF_SMALL);
-    snprintf(buf, sizeof(buf), "%u/%u", stars, REGION_COUNT * 3);
+    orre = MP_CardView_OrreStars(v);   // (ORRE's, a post-game place: shown once there's one)
+    snprintf(buf, sizeof(buf), "%u/%u", stars + orre, (REGION_COUNT + (orre != 0)) * 3);
     Row(82, GRID_TOP + 59, 64, "STARS", buf, TF_SMALL);
     Panel(154, GRID_TOP, 64, 77);
     if (v->showcase.species)
@@ -912,13 +913,21 @@ static void DrawProfile(SDL_Renderer *r)
         }
     }
     // every region's stars, beside the emblem
-    for (k = 0; k < REGION_COUNT; k++)
     {
-        u8 region = sRegionOrder[k];
-        int w = (GRID_R - GRID_ROW_X - 3 * 2) / REGION_COUNT, x = GRID_ROW_X + k * (w + 2);
-        Panel(x, GRID_ROW_Y, w, GRID_ROW_H);
-        G_TextAlign(x + w / 2, GRID_ROW_Y, TA_CENTER, ink.label, ink.shadow, sRegionNames[region], TF_NARROW);
-        Stars(x + w / 2 - 11, GRID_ROW_Y + 11, 7, MP_CardView_Stars(v, region));
+        // (six boxes with ORRE's: each as wide as its name needs, the room left shared between them)
+        int n = REGION_COUNT + (orre != 0), gap = orre ? 1 : 2, x = GRID_ROW_X, spare = GRID_R - GRID_ROW_X - (n - 1) * gap;
+        for (k = 0; orre && k < n; k++)
+            spare -= G_Measure(k < REGION_COUNT ? sRegionNames[sRegionOrder[k]] : "ORRE", TF_NARROW);
+        for (k = 0; k < n; k++)
+        {
+            const char *name = k < REGION_COUNT ? sRegionNames[sRegionOrder[k]] : "ORRE";
+            int w = orre ? G_Measure(name, TF_NARROW) + spare * (k + 1) / n - spare * k / n
+                         : (GRID_R - GRID_ROW_X - 3 * 2) / REGION_COUNT;
+            Panel(x, GRID_ROW_Y, w, GRID_ROW_H);
+            G_TextAlign(x + w / 2, GRID_ROW_Y, TA_CENTER, ink.label, ink.shadow, name, TF_NARROW);
+            Stars(x + w / 2 - 11, GRID_ROW_Y + 11, 7, k < REGION_COUNT ? MP_CardView_Stars(v, sRegionOrder[k]) : orre);
+            x += w + gap;
+        }
     }
 }
 
