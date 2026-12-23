@@ -1171,6 +1171,11 @@ u32 Orre_Touch_Script(u32 row, u32 *args)
 }
 
 // RUI behind the player: on the tile behind them (the way they face), else on theirs (the player walks through her)
+const struct ObjectEvent *Orre_Npc_Partner(void)
+{
+    return Orre_Flag(ORRE_FLAG_RUI_FOLLOWS) && sPartner.p != NULL ? Object(&sPartner) : NULL;
+}
+
 static void PartnerAppear(void)
 {
     struct ObjectEvent *pl = &gObjectEvents[gPlayerAvatar.objectEventId];

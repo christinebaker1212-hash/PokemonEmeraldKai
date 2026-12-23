@@ -33,6 +33,8 @@
 #include "gx_tex.h"
 #include "orre.h"
 #include "orre_data.h"
+#include "orre_sound.h"
+#include "o3d.h"
 #include "orre_maps.h"
 #include "../tcg/tcg_gfx.h"
 
@@ -64,7 +66,13 @@ void MPNet_Log(const char *fmt, ...);
 #define MAX_PLACES 16
 #define MAX_TEX 24
 
-enum { WM_NONE, WM_OPEN, WM_MAIN, WM_CLOSE };
+// the screen's sounds, Colosseum's (gs_title.c wmapMenuUpdate, worldMapBikeRide; world_map.scd's sound script)
+#define SOUND_SONG 1118
+#define SOUND_CHOOSE 0x464
+#define SOUND_ENGINE 0x449   // (the bike's engine: it goes on until it's stopped)
+#define RIDE_FADE 12
+
+enum { WM_NONE, WM_OPEN, WM_MAIN, WM_CLOSE, WM_RIDE };
 
 typedef struct { u8 flags; s16 x, y, w, h, a, b, next; } Item;
 
@@ -78,6 +86,7 @@ static struct
     u8 t;          // the fade
     float move;    // the cursor's move left (MOVE_TIME..0)
     s8 cur, prev;  // places
+    s8 from;       // the place the player is at
     s8 chosen;     // sOrreMaps index to travel to, -1 none
     u16 prevKeys;
     u32 frame;
@@ -89,6 +98,11 @@ static struct
     struct { u32 id; SDL_Texture *t; } tex[MAX_TEX];
     u32 nTex;
     u16 bigFrame[CW * CH];
+    bool8 west;             // the ride faces west
+    bool8 rideAlone;        // (debugging)
+    u16 rideEnd;            // the frame its fade out starts at
+    u16 ride[240 * 160];
+    SDL_Texture *rideTex;
     bool8 frameOk;
 } W;
 
@@ -579,9 +593,38 @@ static void DrawWords(void)
     }
 }
 
+// the ride (orre_ride.c): 240 x 160 at twice its size, sharp, as the game's own picture
+static void DrawRide(SDL_Renderer *r)
+{
+    u32 dark = W.t < RIDE_FADE ? RIDE_FADE - W.t : W.t > W.rideEnd ? W.t - W.rideEnd : 0;
+    if (W.rideTex == NULL)
+    {
+        W.rideTex = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR1555, SDL_TEXTUREACCESS_STREAMING, 240, 160);
+        if (W.rideTex == NULL)
+            return;
+        SDL_SetTextureBlendMode(W.rideTex, SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(W.rideTex, SDL_ScaleModeNearest);
+    }
+    Orre_Ride_Draw(W.ride, W.t);
+    SDL_UpdateTexture(W.rideTex, NULL, W.ride, 240 * 2);
+    SDL_SetRenderTarget(r, W.canvas);
+    SDL_RenderCopy(r, W.rideTex, NULL, NULL);
+    if (dark)
+    {
+        SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(r, 0, 0, 0, dark >= RIDE_FADE ? 255 : 255 * dark / RIDE_FADE);
+        SDL_RenderFillRect(r, NULL);
+    }
+}
+
 static void Draw(SDL_Renderer *r)
 {
     SDL_FRect dst = {0, 0, CW, ceilf(SH) * SCALE};
+    if (W.state == WM_RIDE)
+    {
+        DrawRide(r);
+        return;
+    }
     SDL_SetRenderTarget(r, W.scene);
     DrawScene(r);
     SDL_SetRenderTarget(r, W.canvas);
@@ -613,7 +656,7 @@ SDL_Texture *Orre_WorldMap_Canvas(SDL_Renderer *r)
         for (i = 0; i < W.nTex; i++)
             W.tex[i].t = NULL;
         W.nTex = 0;
-        W.canvas = W.scene = NULL;
+        W.canvas = W.scene = W.rideTex = NULL;
         W.owner = r;
     }
     if (!W.canvas)
@@ -666,9 +709,24 @@ const u16 *Orre_WorldMap_Frame(void)
 
 // ---- the steps
 
+static bool8 Sounds(void)
+{
+    return O3D_IsOrreGroup(gSaveBlock1Ptr->location.mapGroup) && Orre_Vm_ScriptsOn();
+}
+
 static void Close(void)
 {
+    if (W.state == WM_RIDE)
+        Orre_Ride_End();
+    if (W.state != WM_NONE && Sounds() && W.items != NULL)
+    {
+        OrreSound_Stop(SOUND_ENGINE, 0);
+        if (W.chosen < 0)
+            Orre_Vm_RoomSound();   // (back to the place: its own song and wind)
+    }
     W.state = WM_NONE;
+    if (W.rideAlone)
+        W.chosen = -1, W.rideAlone = FALSE;
     sChosen = W.chosen;
     if (W.enableScript)
         ScriptContext_Enable();
@@ -707,6 +765,13 @@ static void MoveCursor(u16 dirs)
     }
 }
 
+// Colosseum rides only to another place, and not between PYRITE (0xF) and THE UNDER beneath it (0x7A)
+static bool8 Rides(void)
+{
+    u32 from = W.from >= 0 ? PlaceDestRoom(W.from) : 0, to = PlaceDestRoom(W.cur);
+    return W.cur != W.from && !(from == 0xF && to == 0x7A) && !(from == 0x7A && to == 0xF);
+}
+
 bool8 Orre_WorldMap_IsActive(void)
 {
     return W.state != WM_NONE;
@@ -720,6 +785,7 @@ bool8 Orre_WorldMap_Step(u16 keys)
     pressed = keys & ~W.prevKeys;
     W.prevKeys = keys;
     W.frame++;
+    if (W.state != WM_RIDE)
     {
         float cx, cy, to;
         CursorAt(&cx, &cy);
@@ -758,8 +824,18 @@ bool8 Orre_WorldMap_Step(u16 keys)
                 MPNet_Log("orre world map: room %u isn't in the game yet", PlaceRoom(W.cur));
                 break;
             }
-            PlaySE(SE_SELECT);
+            if (Sounds())
+                OrreSound_Play(SOUND_CHOOSE, 127, FALSE);
+            else
+                PlaySE(SE_SELECT);
             W.chosen = m;
+            {
+                // (which way the ride faces: the place chosen against the one left, wmapMenuUpdate's)
+                float x0, y0, x1, y1;
+                PlaceCentre(W.from, &x0, &y0);
+                PlaceCentre(W.cur, &x1, &y1);
+                W.west = x1 < x0;
+            }
             W.state = WM_CLOSE;
             W.t = 0;
             MPNet_Log("orre world map: to %s", sOrreMaps[m].file);
@@ -776,7 +852,24 @@ bool8 Orre_WorldMap_Step(u16 keys)
             MoveCursor(keys & DPAD_ANY);
         break;
     case WM_CLOSE:
-        if (++W.t >= FADE)
+        if (++W.t < FADE)
+            break;
+        if (W.chosen >= 0 && Rides() && Orre_Ride_Begin(W.west, W.cur))
+        {
+            W.state = WM_RIDE;
+            W.t = 0;
+            W.rideEnd = ORRE_RIDE_FRAMES - RIDE_FADE;
+            if (Sounds())
+                OrreSound_Play(SOUND_ENGINE, 127, FALSE);
+            MPNet_Log("orre world map: the ride, %s", W.west ? "west" : "east");
+            break;
+        }
+        Close();
+        break;
+    case WM_RIDE:
+        if ((pressed & (A_BUTTON | B_BUTTON | START_BUTTON)) && W.t < W.rideEnd)
+            W.rideEnd = W.t;
+        if (++W.t >= W.rideEnd + RIDE_FADE)
             Close();
         break;
     }
@@ -814,13 +907,19 @@ void Orre_WorldMap(void)
         Close();
         return;
     }
-    W.cur = CurrentPlace();
+    W.cur = W.from = CurrentPlace();
     W.prev = -1;
     W.move = 0;
     {
         float cx, cy;
         CursorAt(&cx, &cy);
         W.pan = PanFor(cy);   // (opened already looking at the place)
+    }
+    if (Sounds())
+    {
+        OrreSound_StopEffects();
+        OrreSound_StopAmbient(400);
+        OrreSound_Play(SOUND_SONG, 127, TRUE);
     }
     W.state = WM_OPEN;
     W.t = FADE;
@@ -843,6 +942,19 @@ void Orre_WorldMap(void)
         sTestPick = 0;
         Close();
     }
+}
+
+void Orre_WorldMap_TestRide(bool8 west, u32 place)
+{
+    if (W.state != WM_NONE || !Orre_Ride_Begin(west, place))
+        return;
+    W.state = WM_RIDE;
+    W.t = 0;
+    W.rideEnd = ORRE_RIDE_FRAMES - RIDE_FADE;
+    W.prevKeys = 0xFFFF;
+    W.chosen = -1;
+    W.enableScript = FALSE;
+    W.rideAlone = TRUE;
 }
 
 // (tests) the world map lists MAP's place now (shown by the story); the next opening picks it
@@ -884,6 +996,7 @@ void Orre_WorldMapTravel(void)
     SetWarpDestination(sOrreMaps[sChosen].map >> 8, sOrreMaps[sChosen].map & 0xFF, WARP_ID_NONE,
                        sOrreMaps[sChosen].startX, sOrreMaps[sChosen].startY);
     sChosen = -1;
+    Orre_Vm_ViaWorldMap();
     DoWarp();
     ResetInitialPlayerAvatarState();
     gSpecialVar_Result = TRUE;

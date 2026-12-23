@@ -6512,6 +6512,15 @@ void MP_TestCommand(const char *cmd, const char *arg)
         else if (sscanf(name, "%x", &id) == 1)
             printf("[test] orrecam %08X: %s\n", id, O3D_CamPlayId(id, frame, FALSE) ? "playing" : "none");
     }
+    else if (strcmp(cmd, "orreride") == 0)
+    {
+        // orreride east|west [PLACE] : the bike ride between ORRE's places, on any map (src/orre/orre_ride.c)
+        char way[8] = "";
+        int place = 0;
+        sscanf(arg, "%7s %d", way, &place);
+        Orre_WorldMap_TestRide(strcmp(way, "west") == 0, place);
+        printf("[test] orreride %s: %s\n", way, Orre_WorldMap_IsActive() ? "on" : "none (no pack)");
+    }
     else if (strcmp(cmd, "orreresult") == 0)
         printf("[test] orre battle result %d\n", Orre_BattleResult());
     else if (strcmp(cmd, "orrevar") == 0)

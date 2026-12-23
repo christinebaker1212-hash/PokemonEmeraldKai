@@ -29,6 +29,17 @@ bool8 Orre_WorldMap_Step(u16 keys);
 // (specials) Orre_WorldMap (waitstate): the screen; Orre_WorldMapTravel: off to the place chosen (VAR_RESULT TRUE)
 void Orre_WorldMap(void);
 void Orre_WorldMapTravel(void);
+void Orre_Vm_ViaWorldMap(void);   // the next warp is the world map's: its room's script on leaving runs (orre_vm.c)
+void Orre_Vm_RoomSound(void);     // the room's song and wind again
+bool8 Orre_Vm_ScriptsOn(void);
+// The bike ride to the place chosen (src/orre/orre_ride.c)
+#define ORRE_RIDE_FRAMES 176      // (Colosseum's 0xAE and a frame or two)
+bool8 Orre_Ride_Begin(bool8 west, u32 place);
+void Orre_Ride_Draw(u16 *out, u32 t);
+void Orre_Ride_End(void);
+void Orre_WorldMap_TestRide(bool8 west, u32 place);   // (debugging: the ride alone, on any map)
+struct ObjectEvent;
+const struct ObjectEvent *Orre_Npc_Partner(void);     // RUI on the map while she follows, NULL otherwise
 bool8 Orre_MapStart(u16 map, s16 *x, s16 *y);
 void Orre_Vm_LossWhiteOut(void);   // a scene's battle lost where Colosseum's game ends (battle_setup.c)   // a map's start (Colosseum's entry 0)
 

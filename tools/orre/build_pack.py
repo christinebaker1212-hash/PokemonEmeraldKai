@@ -344,6 +344,7 @@ def build(src, out):
     tex_list = []
     maps = []
     seen = {}
+    import ride
     import tv
     tv_sets = {room: {r[1] for r in rows} for room, (_n, rows) in tv.tables(src).items()}
     for arc in sorted(os.listdir(src)):
@@ -465,6 +466,9 @@ def build(src, out):
     for name, pic in sorted(tv.pictures(src).items()):
         data = pic.tobytes()
         files.append(("tv/%s.bin" % name, data, zlib.compress(data, 9)))
+    # the bike ride between places (tools/orre/ride.py)
+    data = ride.scene(src)
+    files.append(("ride/scene.bin", data, zlib.compress(data, 9)))
     # every member's resource id (fsys.py's _ids.txt), and main.dol's menu tables
     ids = []
     for arc in sorted(os.listdir(src)):

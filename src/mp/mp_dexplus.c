@@ -472,6 +472,8 @@ s32 MP_DexDraw_Info(u16 nat, bool8 seen, bool8 owned, u8 page, s32 scroll)
 #include "constants/abilities.h"
 #include "constants/songs.h"
 #include "platform_text.h"
+#include "orre.h"
+#include "orre_shadow.h"
 
 void MP_GameToAscii(char *dst, const u8 *src, int maxLen);
 u16 ItemIdToBattleMoveId(u16 item);
@@ -1116,8 +1118,17 @@ static void DrawInfo(u16 *frame)
             if (k < ARRAY_COUNT(place))
                 place[k].kinds |= kinds;
         }
-        if (n == 0)
-            Text(frame, 18, 62, "NOT FOUND IN THE WILD IN THIS REGION.", C_INK, C_INK_SH);
+        {
+            // (one of ORRE's Shadow POKeMON, once the player has the SNAG MACHINE: its row under the wild places)
+            bool8 shadow = FALSE;
+            if (Orre_Flag(ORRE_FLAG_SNAG_MACHINE))
+                for (k = 0; k < Orre_Shadow_Count() && !shadow; k++)
+                    shadow = Orre_Shadow_DataAt(k) != NULL && Orre_Shadow_DataAt(k)->species == species;
+            if (n == 0)
+                Text(frame, 18, shadow ? 46 : 62, "NOT FOUND IN THE WILD IN THIS REGION.", C_INK, C_INK_SH);
+            if (shadow && n < INFO_ROWS)
+                Text(frame, 18, n == 0 ? 62 : y + 11 * (s32)n, "ORRE: A SHADOW ONE TO SNAG.", RGB(16, 6, 22), C_INK_SH);
+        }
         for (k = 0; k < n; k++)
         {
             u8 name[32];

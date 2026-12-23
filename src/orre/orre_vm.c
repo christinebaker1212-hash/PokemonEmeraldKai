@@ -74,6 +74,9 @@ extern const u8 Orre_EventScript_Ended[];
 #define COMMON_BANK_AT 0x89CFC        // common_rel .data (docs/recon/common_script_0596.md in the decomp)
 #define COMMON_BANK_SIZE 8120
 #define ROOM_BANK_ID 0x0100
+#define MAP_BANK_ID 0x0200      // the world map's (Colosseum's room 910)
+#define ROOM_WORLD_MAP 910
+#define MAP_LEAVE 0x02000004     // its floor record's + 0x38: its script on leaving
 #define FLOORS 0x8BCF4
 #define FLOOR_COUNT 0x14A670
 #define FLOOR_SIZE 0x4C
@@ -161,6 +164,9 @@ static bool8 sEnded;          // (back from the staff roll: the save is still to
 static u16 sWarpMap;       // SCREEN_WARP: floorLink's destination
 static s16 sWarpX, sWarpY;
 static u16 sLastRoom, sPrevRoom;   // floorGetPrevFloorID: the room before this one
+static u16 sNextRoom;               // floorGetNextFloorID for a script on leaving: the room gone to (0: the room itself)
+static bool8 sViaMap;               // (this warp is the world map's)
+static struct Bank sMapBank;
 static u32 sEntry, sLinkEntry;     // floorGetNextPosIndex: the entry the player came in by (floorLink's, else found)
 static bool8 sLinked;
 static bool8 sLogged[256];
@@ -228,6 +234,17 @@ static struct Bank *BankOf(u16 id)
     }
     if (id == ROOM_BANK_ID)
         return sRoomBank.d ? &sRoomBank : NULL;
+    if (id == MAP_BANK_ID)
+    {
+        if (sMapBank.d == NULL)
+        {
+            u32 size;
+            u8 *d = OrreData_Read("world_map/world_map.scd", &size);
+            BankFrom(&sMapBank, d, d ? size : 0);
+            free(d);
+        }
+        return sMapBank.d ? &sMapBank : NULL;
+    }
     return NULL;
 }
 
@@ -1061,11 +1078,12 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
     switch (n)
     {
     // Colosseum's sounds, its own (include/orre_sound.h: the MusyX runtime on the disc's data). std104 the music
-    // (id, fade, volume), std105 / 138 an effect or a second song (the wind), 106 / 153 stops, 137 a sound's volume,
+    // (id, fade, volume), std105 an effect or a second song (the wind), 138 the music changed (id, the old one's fade,
+    // the new one's, volume), 106 / 153 stops, 137 a sound's volume,
     // 109 the master volume, 228 the music playing, 108 whether a sound plays
     case 104: return OrreSound_Play(ARG(0).u, ARG(2).u, TRUE);
     case 105: return OrreSound_Play(ARG(0).u, ARG(2).u, FALSE);
-    case 138: return OrreSound_Play(ARG(0).u, ARG(2).u, FALSE);
+    case 138: return OrreSound_Play(ARG(0).u, ARG(3).u, TRUE);
     case 106: OrreSound_Stop(ARG(0).u, ARG(1).u); return 0;
     case 153: OrreSound_StopBgm(ARG(0).u); return 0;
     case 137: OrreSound_Volume(ARG(0).u, ARG(1).u, ARG(2).u); return 0;
@@ -1267,7 +1285,7 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
         }
         return 0;
     case N_PREV_FLOOR: return sPrevRoom;
-    case N_NEXT_FLOOR: return sRoom;
+    case N_NEXT_FLOOR: return sNextRoom ? sNextRoom : sRoom;
     case N_NEXT_POS: return sEntry;
     case N_CHOICE:   // std199_menuDisplayCustomMenu(the choices' messages, count, x, y, flags): the row chosen
         {
@@ -1941,17 +1959,42 @@ void Orre_Vm_Frame(void)
     HoldLock();
 }
 
+// The next warp is the world map's (worldmap.c Orre_WorldMapTravel)
+void Orre_Vm_ViaWorldMap(void)
+{
+    sViaMap = TRUE;
+}
+
 // A warp (overworld.c LoadMapFromWarp): the next frame on an ORRE map enters its room anew, even the same room
 // (a return from a battle isn't a warp: the scene that started it goes on)
 void Orre_Vm_Warped(void)
 {
+    bool8 viaMap = sViaMap;
+    sViaMap = FALSE;
     if (sRoom)
     {
         // (the room's script on leaving first: its floor record's + 0x38, run through at once)
         const u8 *floor = FloorOf(sRoom);
         struct Thread *t;
+        u16 to = 0;
+        O3D_RoomFile(&to);   // (the warp's destination is the location by now)
+        sNextRoom = viaMap ? ROOM_WORLD_MAP : to;
         if (floor && Be32(floor + 0x38) && (t = Start(Be32(floor + 0x38), 0, NULL, TRUE)) != NULL)
             Run(t);
+        if (viaMap && Orre_Vm_ScriptsOn())
+        {
+            // The world map is a room of Colosseum's too (910), between the place left and the next one: its own
+            // script on leaving moves the story on (the letters' and the labs' second visits, SNAGEM's hideout, the
+            // count of Shadow POKeMON: flags nothing else sets), and the next room's scripts see they were come to
+            // from it (SNAGEM's gate, THE UNDER)
+            sPrevRoom = sRoom, sLastRoom = ROOM_WORLD_MAP;
+            sNextRoom = to;
+            if ((t = Start(MAP_LEAVE, 0, NULL, TRUE)) != NULL)
+                Run(t);
+            sLinked = TRUE, sLinkEntry = 0;   // (floorLink(the place, 0))
+            MPNet_Log("orre vm: by the world map: room %u to %u", sRoom, to);
+        }
+        sNextRoom = 0;
         MPNet_Log("orre vm: warped: room %u's scripts stop", sRoom);
         // (the room's own sounds end with it, as Colosseum's floor change ends them: its looping effects and its wind
         // went on into the next room, which has its own or none (the user, 2026-11-11). Its song stays: the next
