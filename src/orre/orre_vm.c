@@ -62,6 +62,7 @@
 
 void MPNet_Log(const char *fmt, ...);
 extern const u8 Orre_EventScript_VmHold[];
+extern const u8 Orre_EventScript_Ended[];
 
 #define VM_STACK 512
 #define VM_THREADS 8
@@ -92,7 +93,7 @@ enum { T_FREE, T_RUN, T_WAIT, T_DONE };
 enum { W_NONE, W_FRAMES, W_MESSAGE, W_MESSAGE_KEY, W_YESNO, W_BATTLE, W_MOVE, W_SCREEN, W_FANFARE, W_CAMERA, W_THREAD, W_FADE, W_NEWS, W_CAM_MOVE };
 
 // Kai's screens a scene opens (W_SCREEN): Orre_EventScript_VmHoldLoop goes to them while the scene waits
-enum { SCREEN_NONE, SCREEN_SHOP, SCREEN_PC, SCREEN_WARP, SCREEN_CHOICE, SCREEN_RELIC, SCREEN_NAME, SCREEN_PARTY, SCREEN_FORGET, SCREEN_RENAME };
+enum { SCREEN_NONE, SCREEN_SHOP, SCREEN_PC, SCREEN_WARP, SCREEN_CHOICE, SCREEN_RELIC, SCREEN_NAME, SCREEN_PARTY, SCREEN_FORGET, SCREEN_RENAME, SCREEN_STAFF_ROLL };
 
 // Colosseum's shops (menuShopOpen N): tools/orre/gen_shops.py
 struct OrreShop
@@ -156,6 +157,7 @@ static struct Thread *sHolder;
 static u8 sScreen, sShop;  // the screen the hold script goes to next (Orre_VmScreen), the shop it opens
 static struct Thread *sScreenThread;
 static u32 sHandles;   // ... the thread that asked (its choices)
+static bool8 sEnded;          // (back from the staff roll: the save is still to be asked for)
 static u16 sWarpMap;       // SCREEN_WARP: floorLink's destination
 static s16 sWarpX, sWarpY;
 static u16 sLastRoom, sPrevRoom;   // floorGetPrevFloorID: the room before this one
@@ -480,6 +482,9 @@ static const struct { u16 n; u8 ret; } sQuiet[] = {
 #define FLAG_COURSE_WINS 0xB59
 #define ROOM_MT_BATTLE_PC 75   // (D2_pc_1F: MT. BATTLE's reception)
 #define ROOM_PCBOX_MENU 913    // (Colosseum's menu rooms: the PC's boxes)
+#define ROOM_OUTSKIRT_DINER 2      // (S1_shop_1F: where Colosseum's save goes on once the story is over)
+#define ROOM_STAFF_ROLL 927        // (a movie: orre_credits.c)
+#define FLAG_STORY_OVER 0x478      // (the towns' scenes ask it)
 #define ROOM_MT_BATTLE_TOP 95      // (D2_crater_colo)
 #define COLO_TIME_FLUTE 537
 
@@ -1235,6 +1240,8 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
                 Hold(t);
             MPNet_Log("orre vm: floorLink %u entry %u", ARG(0).u, ARG(1).u);
         }
+        else if (ARG(0).u == ROOM_STAFF_ROLL)   // (the story's last scene: orre_credits.c)
+            SeqScreen(t, SCREEN_STAFF_ROLL);
         else if (ARG(0).u)
             MPNet_Log("orre vm: floorLink %u: not a map", ARG(0).u);
         return 0;
@@ -1844,6 +1851,12 @@ void Orre_Vm_Frame(void)
         Orre_Vm_RoomEntered();
     }
     HoldLock();
+    if (sEnded && sRoom && sHolder == NULL && !sHoldPending && !sHolding && !gPaletteFade.active && !ScriptContext_IsEnabled()
+     && !ArePlayerFieldControlsLocked())
+    {
+        sEnded = FALSE;
+        ScriptContext_SetupScript(Orre_EventScript_Ended);
+    }
     if (getenv("MOEMON_ORRE_VM_TRACE"))
     {
         static u32 sTick;
@@ -2092,6 +2105,34 @@ void Orre_VmWarp(void)
     SetWarpDestination(sWarpMap >> 8, sWarpMap & 0xFF, WARP_ID_NONE, sWarpX, sWarpY);
     DoWarp();
     ResetInitialPlayerAvatarState();
+}
+
+// The staff roll's end (movie.c fn_80035F64): the story over, RUI beside the player, the OUTSKIRT STAND's diner (room 2,
+// entry 1); the save is asked for there
+void Orre_VmEndingWarp(void)
+{
+    Orre_SetFlag(FLAG_STORY_OVER, TRUE);
+    Orre_SetFlag(ORRE_FLAG_RUI_FOLLOWS, TRUE);
+    HealPlayerParty();
+    if (!O3D_RoomEntry(ROOM_OUTSKIRT_DINER, 1, &sWarpMap, &sWarpX, &sWarpY))
+    {
+        SetMainCallback2(CB2_ReturnToField);
+        return;
+    }
+    sEnded = sLinked = TRUE, sLinkEntry = 1;
+    SetWarpDestination(sWarpMap >> 8, sWarpMap & 0xFF, WARP_ID_NONE, sWarpX, sWarpY);
+    WarpIntoMap();
+    ResetInitialPlayerAvatarState();
+    gFieldCallback = FieldCB_DefaultWarpExit;
+    SetMainCallback2(CB2_LoadMap);
+}
+
+// (special) Orre_EventScript_Ended
+void Orre_VmEnded(void)
+{
+    struct Thread *t = StartSeq(SEQ_ENDED, 0);
+    if (t)
+        t->holds = TRUE, sHolder = t;
 }
 
 // (special, waitstate) SCREEN_NAME: the partner's name on Kai's naming screen (left empty: RUI, Colosseum's own)

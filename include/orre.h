@@ -82,6 +82,8 @@ void Orre_Vm_Frame(void);          // every overworld frame (O3D_Update)
 void Orre_Vm_RoomEntered(void);
 void Orre_Vm_Stop(void);
 void Orre_Vm_Warped(void);         // (overworld.c LoadMapFromWarp)
+void Orre_VmStaffRoll(void);       // (special, waitstate) Colosseum's staff roll (orre_credits.c)
+void Orre_VmEndingWarp(void);      // its end: the story over, back to the OUTSKIRT STAND
 void Orre_VmHold(void);            // (special, waitstate) Orre_EventScript_VmHold
 void Orre_VmTalk(void);            // (special) Orre_EventScript_Talk: person VAR_0x8004's talk script
 // The rooms' people (src/orre/orre_npcs.c): Colosseum's characters as object events, driven by its scripts

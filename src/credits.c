@@ -392,6 +392,29 @@ static void CreditsSkipInput(void)
     CreateTask(Task_CreditsSkipFade, 0);
 }
 
+// ORRE's staff roll asks the same way (src/orre/orre_credits.c): TRUE once START was pressed again
+void MP_Credits_SkipReset(void)
+{
+    sCreditsSkipAsk = 0;
+    sCreditsSkipping = FALSE;
+}
+
+bool8 MP_Credits_SkipAsked(void)
+{
+    if (sCreditsSkipAsk)
+        sCreditsSkipAsk--;
+    if (!JOY_NEW(START_BUTTON))
+        return FALSE;
+    PlaySE(SE_SELECT);
+    if (sCreditsSkipAsk)
+    {
+        sCreditsSkipAsk = 0;
+        return TRUE;
+    }
+    sCreditsSkipAsk = CREDITS_SKIP_ASK_FRAMES;
+    return FALSE;
+}
+
 // The question, over the frame (src/platform/sdl2.c VDraw)
 void MP_Credits_Composite(u16 *frame)
 {

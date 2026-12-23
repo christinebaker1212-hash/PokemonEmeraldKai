@@ -3,7 +3,7 @@
 // at the RELIC STONE. Each is a step function over the thread's waits, its words Colosseum's own (message numbers), its
 // screens Kai's. A sequence a script asked for hands its result back to the script; one the field started ends its thread.
 
-enum { SEQ_NONE, SEQ_TREASURE, SEQ_RATER, SEQ_DAYCARE, SEQ_DELETER, SEQ_BERRIES, SEQ_FLUTE, SEQ_GIVE, SEQ_COUPONS, SEQ_COURSE, SEQ_COURSE_BATTLE, SEQ_COURSE_END, SEQ_SUSPEND, SEQ_RELIC };
+enum { SEQ_NONE, SEQ_TREASURE, SEQ_RATER, SEQ_DAYCARE, SEQ_DELETER, SEQ_BERRIES, SEQ_FLUTE, SEQ_GIVE, SEQ_COUPONS, SEQ_COURSE, SEQ_COURSE_BATTLE, SEQ_COURSE_END, SEQ_SUSPEND, SEQ_RELIC, SEQ_ENDED };
 
 u8 MP_OrreDaycare_Levels(void);
 bool8 MP_OrreDaycare_Has(struct BoxPokemon **mon);
@@ -472,6 +472,22 @@ static void SeqSuspend(struct Thread *t)
     SEQ_FINISH
 }
 
+// After the staff roll: "Would you like to save your progress?"
+static void SeqEnded(struct Thread *t)
+{
+    SEQ_BEGIN
+    ASK(0x444C);
+    if (YES)
+    {
+        ShowMessage(t, 15365, FALSE);
+        PAUSE(30);
+        TrySavingData(SAVE_NORMAL);
+        PlaySE(SE_SAVE);
+        SAY(15366);
+    }
+    SEQ_FINISH
+}
+
 // preReliveSetParameter: the RELIC STONE's (or the TIME FLUTE's) purification on the party screen (party_menu.c), then
 // Colosseum's offer of a nickname (reliveCeremonyAll)
 static void SeqRelic(struct Thread *t)
@@ -507,6 +523,7 @@ static void SeqStep(struct Thread *t)
     case SEQ_COURSE_END: SeqCourseEnd(t); break;
     case SEQ_SUSPEND: SeqSuspend(t); break;
     case SEQ_RELIC: SeqRelic(t); break;
+    case SEQ_ENDED: SeqEnded(t); break;
     default: SeqEnd(t); break;
     }
 }

@@ -29,6 +29,7 @@ Orre_EventScript_VmHoldLoop::
 	goto_if_eq VAR_RESULT, 7, Orre_EventScript_VmParty
 	goto_if_eq VAR_RESULT, 8, Orre_EventScript_VmForget
 	goto_if_eq VAR_RESULT, 9, Orre_EventScript_VmRename
+	goto_if_eq VAR_RESULT, 10, Orre_EventScript_VmStaffRoll
 	specialvar VAR_RESULT, Orre_VmHolding   @ (still held: back from a battle the scene started)
 	goto_if_eq VAR_RESULT, TRUE, Orre_EventScript_VmHoldLoop
 	releaseall
@@ -62,6 +63,18 @@ Orre_EventScript_VmForget:
 	fadescreen FADE_TO_BLACK
 	special MoveDeleterChooseMoveToForget
 	waitstate
+	goto Orre_EventScript_VmHoldLoop
+
+@ The story's end (src/orre/orre_credits.c): the staff roll, which ends in the warp to the OUTSKIRT STAND; there, once
+@ the player can walk, the save (orre_vm.c Orre_VmEnded)
+Orre_EventScript_VmStaffRoll:
+	special Orre_VmStaffRoll
+	waitstate
+	end
+
+Orre_EventScript_Ended::
+	lockall
+	special Orre_VmEnded
 	goto Orre_EventScript_VmHoldLoop
 
 Orre_EventScript_VmRename:
