@@ -470,7 +470,7 @@ static const struct { u16 n; u8 ret; } sQuiet[] = {
     {148, 0}, {149, 0}, {156, 0}, {170, 1}, {126, 0},
     {113, 0}, {114, 0}, {115, 0}, {116, 0}, {117, 1}, {154, 0}, {178, 1}, {190, 0}, {191, 0},
     {193, 1}, {221, 0}, {244, 0}, {70, 0}, {168, 0}, {231, 0},
-    {63, 0}, {64, 0}, {66, 0}, {67, 0}, {76, 0}, {77, 0}, {151, 0}, {155, 1},
+    {63, 0}, {64, 0}, {76, 0}, {77, 0}, {151, 0}, {155, 1},
     {97, 0}, {197, 0}, {161, 0}, {162, 0}, {136, 0}, {144, 0},
     {173, 0},
     {111, 0}, {49, 0}, {189, 0},
@@ -1041,6 +1041,12 @@ static void AutoEvent(void)
     }
 }
 
+// A coordinate the scripts write as a float or as a whole number (std066's 0, -4, 313)
+static float Number(V v)
+{
+    return v.s > -100000 && v.s < 100000 ? (float)v.s : v.f;
+}
+
 static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
 {
     V z = {0};
@@ -1375,6 +1381,10 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
     case N_SAVE_COLOSSEUM:   // std223_askYesNoThenWarp395: MT. BATTLE's course suspended (orre_seq.inc.c)
         t->seq = SEQ_SUSPEND, t->seqState = 0;
         return 0;
+    case 241:   // preReliveDisplayHokoraParticle: with one whose heart is open along
+        if (Native(t, N_SHADOW_OPEN_COUNT, a, 0))
+            Orre_StoneShimmer();
+        return 0;
     case 243: Orre_Shadow_SetState(ARG(0).u, ARG(1).u); return 0;   // std243_shadowPokemonSetState
     case 236: return Orre_CourseRun();   // the coupons earned on this run, and in its last area
     case 239: return Orre_CourseEarned((Orre_FlagValue(FLAG_COURSE_WINS) + 1) / 10);
@@ -1456,7 +1466,9 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
         t->wait = W_MOVE;
         return 1;
     case N_FACE_CHARACTER: case N_TURN_HEAD_TO: Orre_Npc_FaceOther(ARG(0).u, ARG(1).u, ARG(2).u, ARG(3).u); return 0;
-    case N_LOOK_AT_PLAYER: Orre_Npc_FaceOther(ARG(0).u, ARG(1).u, 0, 100); return 0;
+    case N_LOOK_AT_PLAYER: Orre_Npc_LookAtPlayer(ARG(0).u, ARG(1).u); return 0;
+    case 66: Orre_Npc_LookAt(ARG(1).u, Number(ARG(2)), Number(ARG(4))); return 0;   // characterLookAtPosition
+    case 67: Orre_Npc_LookEnd(ARG(1).u); return 0;                                  // characterStopLookAt
     }
 #undef ARG
     {

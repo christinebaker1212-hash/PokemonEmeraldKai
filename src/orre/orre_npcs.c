@@ -5,6 +5,7 @@
 // scriptFloorCharSetDisp; the record's 0x80 at the start), placed, turned, walked (Kai's scripted movement, which
 // carries on while the field is locked), and talked to (A on one runs its talk script: Orre_EventScript_Talk).
 // A script names a person by its index in the room; (0, 100) is the hero, the player.
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "global.h"
@@ -13,12 +14,15 @@
 #include "fieldmap.h"
 #include "field_control_avatar.h"
 #include "field_effect.h"
+#include "field_effect_helpers.h"
 #include "field_player_avatar.h"
 #include "o3d.h"
 #include "overworld.h"
 void MoveCameraAndRedrawMap(int deltaX, int deltaY);   // (field_camera.c)
 #include "orre.h"
 #include "orre_people.h"
+#include "palette.h"
+#include "random.h"
 #include "script.h"
 #include "script_movement.h"
 #include "constants/event_object_movement.h"
@@ -57,6 +61,11 @@ struct OrreProp { u16 row; const char *model; };
 #define NPC_LOCAL_FIRST 0x40   // (a person's object: local id 0x40 + its index; the maps' own objects are below)
 #define NPC_HERO 100
 #define NPC_PATH_MAX 64
+#define NPC_WALK_MAX 56        // (the longest list: MT. BATTLE's jogger, 52 points)
+
+// People by themselves (peopleMain's states 3-5; the record's move type, flags & 7: 2 wanders, 3 looks round)
+enum { OWN_NOTHING, OWN_WANDER, OWN_LOOK, OWN_ROUNDS };
+#define WANDER_RADIUS 15.0f    // (_floorInitCharacters: peopleStartWander(15.0f))
 
 struct Npc
 {
@@ -70,7 +79,14 @@ struct Npc
     u8 talkDir;
     u8 walkCount;        // its walk list (peopleReserveWalkList / AddWalkList: the tiles it walks through)
     bool8 walkLoop;      // ... gone round and round (peopleStartWalkList's loop)
-    s16 walkX[8], walkY[8];
+    s16 walkX[NPC_WALK_MAX], walkY[NPC_WALK_MAX];
+    u8 walkAt;           // ... the point a looped walk is on its way to
+    u8 own;              // what it does by itself: OWN_*
+    u8 ownState;         // ... 0 waiting (ownWait frames), 1 on its way to ownX, ownY
+    u16 ownWait;
+    s16 homeX, homeY, ownX, ownY;
+    bool8 looking;       // its head turned to a point or the player (std066 / std065), bodyDir before
+    u8 bodyDir;
     u8 speed;            // peopleSetWalkSpeed's, as Kai's steps (SPEED_*)
     u8 pending, pendWait;   // a walk of PENDING steps (in path) waiting for its object (shown this frame: no slot yet)
     s16 pendX, pendY;    // ... where it ends
@@ -81,12 +97,18 @@ struct Npc
 // peopleSetWalkSpeed (Colosseum's 1.0 a walk, 2.0 a run) as Kai's step speeds (Step)
 enum { SPEED_NORMAL, SPEED_SLOW, SPEED_FAST, SPEED_FASTER };
 static u8 sHeroSpeed;
+static u8 sStoneShimmer;     // the RELIC STONE's particles, frames left
 
 static struct Npc sNpc[NPC_MAX];
 static u8 sCount;
 static u16 sRoom;
 static u8 sHeroPath[NPC_PATH_MAX];
 static bool8 sHeroWalking;
+
+static u16 OwnPause(void)
+{
+    return 5 * 60 + Random() % (3 * 60);   // (field_88 + field_8C * random: 5 to 8 seconds)
+}
 
 static u8 DirOfAngle(s32 angle)
 {
@@ -237,6 +259,7 @@ void Orre_Npcs_RoomEntered(u16 room)
     sRoom = room;
     sHeroWalking = FALSE;
     sHeroSpeed = SPEED_NORMAL;
+    sStoneShimmer = 0;
     sPartner.p = NULL;
     for (i = 0; i < ORRE_ROOM_PEOPLE_COUNT && sCount < NPC_MAX; i++)
     {
@@ -251,6 +274,9 @@ void Orre_Npcs_RoomEntered(u16 room)
             n->x = n->y = 0;
         n->dir = DirOfAngle(n->p->angle);
         n->angle = n->p->angle;
+        n->homeX = n->x, n->homeY = n->y;
+        n->own = (n->p->flags & 7) == 2 ? OWN_WANDER : (n->p->flags & 7) == 3 ? OWN_LOOK : OWN_NOTHING;
+        n->ownWait = n->own ? Random() % 180 : 0;   // (Colosseum's all start at once; not everyone in step)
         {
             u32 k;
             for (k = 0; k < ORRE_PROP_COUNT; k++)
@@ -334,7 +360,8 @@ void Orre_Npc_SetPosition(u32 group, u32 index, float x, float z)
     }
     if ((n = Of(index)) == NULL)
         return;
-    n->x = tx, n->y = ty;
+    n->x = n->homeX = tx, n->y = n->homeY = ty;
+    n->ownState = 0;
     if (n->shown)
     {
         struct ObjectEvent *o = Object(n);
@@ -354,6 +381,7 @@ static void Face(u32 group, u32 index, u8 dir)
     if ((n = Of(index)) == NULL)
         return;
     n->dir = dir;
+    n->looking = FALSE;
     if (n->shown && Object(n))
         ObjectEventTurn(Object(n), dir);
 }
@@ -457,6 +485,45 @@ void Orre_Npc_FacePoint(u32 group, u32 index, float px, float pz)
         Face(group, index, DirTo(x, y, tx, ty));
 }
 
+// std066_characterLookAtPosition: its head to a point, no further round than its neck goes (75 degrees: a quarter
+// turn of a sprite); std065 to the player, a sprite wholly; std067 lets the head go
+void Orre_Npc_LookAt(u32 index, float px, float pz)
+{
+    struct Npc *n = Of(index);
+    s16 x, y, tx, ty;
+    u8 dir, body;
+    if (n == NULL || !Where(1, index, &x, &y) || !O3D_ColoToTile(px, pz, &tx, &ty) || (x == tx && y == ty))
+        return;
+    body = n->looking ? n->bodyDir : n->dir;
+    dir = DirTo(x, y, tx, ty);
+    if (dir == GetOppositeDirection(body))
+    {
+        s16 dx = tx - x, dy = ty - y;   // (behind it: over the nearer shoulder)
+        if (body == DIR_NORTH || body == DIR_SOUTH)
+            dir = dx == 0 ? body : dx > 0 ? DIR_EAST : DIR_WEST;
+        else
+            dir = dy == 0 ? body : dy > 0 ? DIR_SOUTH : DIR_NORTH;
+    }
+    Face(1, index, dir);
+    n->looking = TRUE, n->bodyDir = body;
+}
+
+void Orre_Npc_LookAtPlayer(u32 group, u32 index)
+{
+    struct Npc *n = group == 0 && index == NPC_HERO ? NULL : Of(index);
+    u8 body = n ? n->looking ? n->bodyDir : n->dir : 0;
+    Orre_Npc_FaceOther(group, index, 0, NPC_HERO);
+    if (n)
+        n->looking = TRUE, n->bodyDir = body;
+}
+
+void Orre_Npc_LookEnd(u32 index)
+{
+    struct Npc *n = Of(index);
+    if (n && n->looking && !n->walking)
+        Face(1, index, n->bodyDir);
+}
+
 // Someone's scripted walk is under way (the player's too)
 static bool8 AnyWalking(void)
 {
@@ -491,6 +558,7 @@ static void WalkTo(u32 group, u32 index, s16 tx, s16 ty, bool8 stopShort)
             return;
         }
         path = n->path, localId = LocalId(n);
+        n->own = OWN_NOTHING;   // (a walk it's given is its state now: peopleStartMove)
     }
     if (stopShort)
     {
@@ -811,13 +879,129 @@ void Orre_Npc_WalkListStart(u32 index, bool8 loop)
     if (n == NULL)
         return;
     n->walkLoop = loop;
+    if (loop)
+    {
+        // (round and round for as long as the room is: a step at a time, round whoever stands in the way: OwnFrame)
+        n->own = n->walkCount ? OWN_ROUNDS : OWN_NOTHING, n->walkAt = 0, n->ownWait = 0;
+        MPNet_Log("orre npcs: %u goes round %u points", index, n->walkCount);
+        return;
+    }
+    n->own = OWN_NOTHING;
     WalkList(n, index);
 }
 
-// Every frame (orre_vm.c): looped walks go round again; a walk of Kai's scripted movement ends when it's over
+// One step toward tile (TX, TY), FALSE when it can't be taken: along the longer way first
+static bool8 OwnStep(struct Npc *n, struct ObjectEvent *o, s16 tx, s16 ty, bool8 around)
+{
+    s16 x = o->currentCoords.x - MAP_OFFSET, y = o->currentCoords.y - MAP_OFFSET, dx = tx - x, dy = ty - y;
+    u8 dirs[2] = {DIR_NONE, DIR_NONE};
+    u32 i;
+    if (dx)
+        dirs[abs(dx) >= abs(dy) ? 0 : 1] = dx > 0 ? DIR_EAST : DIR_WEST;
+    if (dy)
+        dirs[abs(dx) >= abs(dy) ? 1 : 0] = dy > 0 ? DIR_SOUTH : DIR_NORTH;
+    for (i = 0; i < (around ? 2 : 1); i++)
+    {
+        s16 cx = o->currentCoords.x, cy = o->currentCoords.y;
+        if (dirs[i] == DIR_NONE)
+            continue;
+        MoveCoords(dirs[i], &cx, &cy);
+        if (GetCollisionAtCoords(o, cx, cy, dirs[i]))
+            continue;
+        n->dir = dirs[i], n->looking = FALSE;
+        ObjectEventSetHeldMovement(o, Step(n->speed, dirs[i]));
+        return TRUE;
+    }
+    return FALSE;
+}
+
+// What a person does by itself while the player walks about (peopleMain: peopleMoveWander, peopleMoveTypeRandomRot, a
+// looped walk list)
+static void OwnFrame(struct Npc *n, struct ObjectEvent *o)
+{
+    s16 x, y;
+    if (n->own == OWN_NOTHING || n->p->person == ORRE_PERSON_NONE)
+        return;
+    if (o->heldMovementActive && !ObjectEventClearHeldMovementIfFinished(o))
+        return;
+    n->x = x = o->currentCoords.x - MAP_OFFSET, n->y = y = o->currentCoords.y - MAP_OFFSET;
+    if (o->frozen || n->talkTurned || ArePlayerFieldControlsLocked() || O3D_CamActive() || gPaletteFade.active)
+        return;
+    if (n->ownWait)
+    {
+        n->ownWait--;
+        return;
+    }
+    switch (n->own)
+    {
+    case OWN_LOOK:
+        n->angle = (n->angle + 180 + Random() % 90) % 360;
+        Face(1, n->p->index, DirOfAngle(n->angle));
+        n->ownWait = OwnPause();
+        break;
+    case OWN_WANDER:
+        if (n->ownState == 0)
+        {
+            // a point of the circle round its place
+            float hx, hz, a = (Random() % 360) * 3.1415927f / 180.0f;
+            if (!O3D_TileToColo(n->homeX, n->homeY, &hx, &hz)
+             || !O3D_ColoToTile(hx + WANDER_RADIUS * sinf(a), hz + WANDER_RADIUS * cosf(a), &n->ownX, &n->ownY))
+            {
+                n->ownWait = OwnPause();
+                break;
+            }
+            n->ownState = 1;
+        }
+        if ((x == n->ownX && y == n->ownY) || !OwnStep(n, o, n->ownX, n->ownY, TRUE))
+            n->ownState = 0, n->ownWait = OwnPause();
+        break;
+    case OWN_ROUNDS:
+    {
+        u32 i;
+        for (i = 0; i < n->walkCount && x == n->walkX[n->walkAt] && y == n->walkY[n->walkAt]; i++)
+            n->walkAt = (n->walkAt + 1) % n->walkCount;
+        if (OwnStep(n, o, n->walkX[n->walkAt], n->walkY[n->walkAt], TRUE))
+            n->ownState = 0;
+        else if (++n->ownState >= 4)
+            n->ownState = 0, n->walkAt = (n->walkAt + 1) % n->walkCount;   // (someone stands on it: the next one)
+        else
+            n->ownWait = 20;
+        break;
+    }
+    }
+}
+
+// preReliveDisplayHokoraParticle: the RELIC STONE shimmers for two seconds (Colosseum's particles 0x108A1400, 7 units
+// over the shrine's middle) as someone comes with a POKeMON whose heart is ready to open
+
+void Orre_StoneShimmer(void)
+{
+    sStoneShimmer = 120;
+}
+
+static void StoneFrame(void)
+{
+    s16 x, y;
+    u32 i;
+    if (sStoneShimmer == 0)
+        return;
+    if (--sStoneShimmer % 6 == 0 && O3D_ColoToTile(0.0f, 0.0f, &x, &y))
+    {
+        gFieldEffectArguments[0] = x - 1 + Random() % 3;
+        gFieldEffectArguments[1] = y + Random() % 2;
+        gFieldEffectArguments[2] = 1;
+        FieldEffectStart(FLDEFF_SPARKLE);
+        for (i = 0; i < MAX_SPRITES; i++)   // (up the stone's height, each its own)
+            if (gSprites[i].inUse && gSprites[i].callback == UpdateSparkleFieldEffect && gSprites[i].data[7] == 0)
+                gSprites[i].data[7] = 1, gSprites[i].y2 = -(Random() % 28), gSprites[i].x2 = Random() % 9 - 4;
+    }
+}
+
+// Every frame (orre_vm.c): what people do by themselves; a walk of Kai's scripted movement ends when it's over
 void Orre_Npcs_Frame(void)
 {
     u32 i;
+    StoneFrame();
     if (sPartner.p != NULL && sPartner.shown && Object(&sPartner) == NULL)
     {
         struct ObjectEvent *pl = &gObjectEvents[gPlayerAvatar.objectEventId];
@@ -879,13 +1063,8 @@ void Orre_Npcs_Frame(void)
             }
             continue;
         }
-        if (n->walkLoop && n->walking
-         && ScriptMovement_IsObjectMovementFinished(LocalId(n), gSaveBlock1Ptr->location.mapNum,
-                                                    gSaveBlock1Ptr->location.mapGroup))
-        {
-            n->walking = FALSE;
-            WalkList(n, n->p->index);
-        }
+        if (o != NULL && !n->walking)
+            OwnFrame(n, o);
     }
 }
 

@@ -95,6 +95,10 @@ void Orre_Npc_SetShown(u32 index, bool8 show);
 void Orre_Npc_SetPosition(u32 group, u32 index, float x, float z);
 void Orre_Npc_SetAngle(u32 group, u32 index, float degrees);
 void Orre_Npc_FaceOther(u32 group, u32 index, u32 tgroup, u32 tindex);
+void Orre_StoneShimmer(void);                        // preReliveDisplayHokoraParticle
+void Orre_Npc_LookAt(u32 index, float x, float z);   // characterLookAtPosition
+void Orre_Npc_LookAtPlayer(u32 group, u32 index);
+void Orre_Npc_LookEnd(u32 index);
 void Orre_Npc_FacePoint(u32 group, u32 index, float x, float z);   // peopleTurnToPoint
 void Orre_Npc_SetSpeed(u32 group, u32 index, float speed);           // peopleSetWalkSpeed
 u32 Orre_Npc_Props(const char **model, float *x, float *z, float *angle, u32 max);   // the props shown (o3d.c)
