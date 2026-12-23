@@ -258,11 +258,13 @@ Pokémon**. While a Pokémon is Shadow:
   level's, its Ability, nature and the rest as Colosseum's rows leave them (chosen when met). One the GENERATION
   doesn't allow isn't added. orre_shadow.c Orre_Shadow_MakeModernEnemy, orre_battle.c BuildTeam. Their dark palettes
   follow when the curated set is extended (until then they keep their own colours).
-- **A missed Shadow Pokémon's second chance (decision 6):** Colosseum's own first: the 97 records hold its repeats (the
-  Cipher Admins met again in REALGAM TOWER bring the Shadow Pokémon not snagged from them; the three Johto starters
-  have their second trainers). For one with no repeat in Colosseum, after the story (REALGAM TOWER cleared) it comes back
-  in the team of a Cipher Peon at the place it was first met, one at a time, until snagged. To build with the story's
-  end (ORRE_HANDOFF next steps 9-10).
+- **A missed Shadow Pokémon's second chance (decision 6): Colosseum's own, for every one of them** (read from the
+  disc's scripts, 2026-12-23): each trainer who holds one asks its "snagged" flag (0x84E + row) and is there to be
+  fought again, with a battle that has the Shadow Pokémon while the flag is off and one without once it's on: DUEL
+  SQUARE's trainers where they stand, PYRITE BLDG.'s, the CAVE's and the LAB's in their rooms, the subway's and
+  REALGAM TOWER's in SNAGEM's HIDEOUT, the Admins in the DEEP COLOSSEUM (M4_enter_B1), NASCOUR's and EVICE's on the
+  tower's top as often as the player likes (D4_casino_colo function 15), TOGETIC's at the OUTSKIRT STAND once the other
+  47 are snagged. They run as the scripts do (native 96 with the flags orre_shadow.c keeps); nothing of Kai's own.
 - **The Garden's rate (decision 7): built.** The day care's (Colosseum's source 3): in the MOéMON GARDEN a party
   Shadow Pokémon's steps count at the day care's rate instead of walking's (orre_shadow.c Orre_Shadow_Step).
 - **The A-Life details (decision 8):** each Shadow Pokémon gets two or three of the five introduced traits (clingy,
@@ -282,8 +284,6 @@ Pokémon**. While a Pokémon is Shadow:
 ## Still open (to decide when each part is built)
 - Which newer-generation species become Shadow Pokémon at each GENERATION (4-9), at what levels, and on which Cipher
   trainers (decision 5): a table to propose and check with the user.
-- Where a missed Shadow Pokémon is met again (decision 6): Colosseum's own way if the game has one (the 97 records'
-  repeats suggest it), else a place to propose.
 - The Garden's rate (decision 7): the day care's (source 3) is the natural choice.
 - The A-Life details (decision 8): the trait list with each one's behaviors and how often, how strongly each gauge
   bar softens them, whether a good moment in the Garden takes the gauge down too, and how lasting the other Pokémon's
