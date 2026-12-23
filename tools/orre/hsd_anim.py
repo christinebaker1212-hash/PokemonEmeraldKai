@@ -71,8 +71,11 @@ def sample(keys, frame):
     return keys[-1][1]
 
 def anim_tree(f, j, a, out):
-    """Pairs the animation tree with the joint tree: out[joint] = {component: keys}."""
-    while j and a:
+    """Pairs the animation tree with the joint tree: out[joint] = {component: keys}. (A file's first model has its root
+    joint at offset 0: a joint all the same.)"""
+    first = True
+    while a and (j or first):
+        first = False
         aobj = f.u32(a + 8)
         if aobj:
             tr = {}

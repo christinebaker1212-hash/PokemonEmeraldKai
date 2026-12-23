@@ -3,7 +3,7 @@
 // at the RELIC STONE. Each is a step function over the thread's waits, its words Colosseum's own (message numbers), its
 // screens Kai's. A sequence a script asked for hands its result back to the script; one the field started ends its thread.
 
-enum { SEQ_NONE, SEQ_TREASURE, SEQ_RATER, SEQ_DAYCARE, SEQ_DELETER, SEQ_BERRIES, SEQ_FLUTE, SEQ_GIVE, SEQ_COUPONS, SEQ_COURSE, SEQ_COURSE_BATTLE, SEQ_COURSE_END, SEQ_SUSPEND, SEQ_RELIC, SEQ_ENDED };
+enum { SEQ_NONE, SEQ_TREASURE, SEQ_RATER, SEQ_DAYCARE, SEQ_DELETER, SEQ_BERRIES, SEQ_FLUTE, SEQ_GIVE, SEQ_COUPONS, SEQ_COURSE, SEQ_COURSE_BATTLE, SEQ_COURSE_END, SEQ_SUSPEND, SEQ_RELIC, SEQ_ENDED, SEQ_LIFT, SEQ_LIFT_STOP };
 
 u8 MP_OrreDaycare_Levels(void);
 bool8 MP_OrreDaycare_Has(struct BoxPokemon **mon);
@@ -506,11 +506,79 @@ static void SeqRelic(struct Thread *t)
     SEQ_FINISH
 }
 
+// floorEventCtrlElevator's commands that take their time (gs_range_801C766C.c, floorElevatorSetupCharacters with RUI):
+// 1 the doors open, on they walk, the doors close; 2 the doors open, off they walk, the doors close (+ 0x80: its sounds)
+static void SeqLift(struct Thread *t)
+{
+    u32 thing = O3D_SetThing(sLifts[t->v[0]].res), part = sLifts[t->v[0]].part;
+    bool8 loud = (t->v[1] & 0x80) != 0, on = t->v[1] & 1;
+    float at[3] = {0};
+    SEQ_BEGIN
+    if (sLifts[t->v[0]].open >= 0)
+        O3D_ThingPlay(thing, sLifts[t->v[0]].open, 0.0f, FALSE);
+    if (loud)
+        OrreSound_Play(0x44, 100, FALSE);
+    t->thing = thing, t->wait = W_THING;
+    AWAIT;
+    if (O3D_ThingPlace(thing, part, at))
+    {
+        if (on)
+        {
+            Orre_Npc_MoveTo(t->v[2], t->v[3], at[0], at[2] - (t->slot ? 5.0f : 0.0f));
+            if (t->slot)
+                Orre_Npc_MoveTo(0, 101, at[0], at[2] + 5.0f);
+        }
+        else
+        {
+            O3D_RideOff(Orre_Npc_LocalId(t->v[2], t->v[3]));
+            Orre_Npc_SetPosition(t->v[2], t->v[3], at[0], at[1], at[2] + (t->slot ? 5.0f : 0.0f));
+            if (t->slot)
+            {
+                O3D_RideOff(Orre_Npc_LocalId(0, 101));
+                Orre_Npc_SetPosition(0, 101, at[0], at[1], at[2] - 5.0f);
+                Orre_Npc_MoveTo(0, 101, at[0], at[2] + 20.0f);
+            }
+            Orre_Npc_MoveTo(t->v[2], t->v[3], at[0], at[2] + (t->slot ? 30.0f : 25.0f));
+        }
+    }
+    t->moveGroup = t->v[2], t->moveIndex = t->v[3], t->wait = W_MOVE;
+    AWAIT;
+    if (t->slot)
+        t->moveGroup = 0, t->moveIndex = 101, t->wait = W_MOVE;
+    AWAIT;
+    if (on)
+    {
+        Orre_Npc_SetAngle(t->v[2], t->v[3], 0.0f);
+        if (t->slot)
+            Orre_Npc_SetAngle(0, 101, 0.0f);
+    }
+    if (sLifts[t->v[0]].close >= 0)
+        O3D_ThingPlay(thing, sLifts[t->v[0]].close, 0.0f, FALSE);
+    if (loud)
+        OrreSound_Play(0x44, 100, FALSE);
+    t->thing = thing, t->wait = W_THING;
+    AWAIT;
+    SEQ_FINISH
+}
+
+// ... 0xC0 (and + 0x40): until it stops, with its sound (0x45 on its way, 0x46 there)
+static void SeqLiftStop(struct Thread *t)
+{
+    SEQ_BEGIN
+    t->wait = W_THING;
+    AWAIT;
+    OrreSound_Stop(0x45, 0);
+    OrreSound_Play(0x46, 100, FALSE);
+    SEQ_FINISH
+}
+
 static void SeqStep(struct Thread *t)
 {
     switch (t->seq)
     {
     case SEQ_TREASURE: SeqTreasure(t); break;
+    case SEQ_LIFT: SeqLift(t); break;
+    case SEQ_LIFT_STOP: SeqLiftStop(t); break;
     case SEQ_RATER: SeqRater(t); break;
     case SEQ_DAYCARE: SeqDaycare(t); break;
     case SEQ_DELETER: SeqDeleter(t); break;

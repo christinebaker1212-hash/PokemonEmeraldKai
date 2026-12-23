@@ -44,7 +44,7 @@ static struct
 static u16 Px(const u8 *p, u32 i) { return p[i * 2] | p[i * 2 + 1] << 8; }
 
 // A GBA picture (4bpp, 1D) as pixels
-static void Tiles(u16 *out, const u8 *gfx, u32 w, u32 h, const u16 *pal, bool8 flip)
+void Orre_TilePic(u16 *out, const u8 *gfx, u32 w, u32 h, const u16 *pal, bool8 flip)
 {
     u32 x, y;
     for (y = 0; y < h; y++)
@@ -71,7 +71,7 @@ static bool8 Person(const struct ObjectEvent *obj, u16 graphicsId, u16 *out, u8 
     if (image->data == NULL || image->size < info->width * info->height / 2)
         return FALSE;
     *w = info->width, *h = info->height;
-    Tiles(out, image->data, *w, *h, &gPlttBufferUnfaded[OBJ_PLTT_ID(gSprites[obj->spriteId].oam.paletteNum)], cmd->frame.hFlip);
+    Orre_TilePic(out, image->data, *w, *h, &gPlttBufferUnfaded[OBJ_PLTT_ID(gSprites[obj->spriteId].oam.paletteNum)], cmd->frame.hFlip);
     return TRUE;
 }
 
@@ -133,8 +133,8 @@ bool8 Orre_Ride_Begin(bool8 west, u32 place)
             {
                 R.mateW = R.mateH = 32;
                 R.icon = TRUE;
-                Tiles(R.mate, icon, 32, 32, pal, TRUE);
-                Tiles(R.icon2, icon + 0x200, 32, 32, pal, TRUE);
+                Orre_TilePic(R.mate, icon, 32, 32, pal, TRUE);
+                Orre_TilePic(R.icon2, icon + 0x200, 32, 32, pal, TRUE);
             }
         }
     }

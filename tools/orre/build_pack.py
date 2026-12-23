@@ -201,7 +201,8 @@ def mesh_bytes(m, tex_index):
     nrm = np.clip(np.round(m.nrm * 127), -127, 127).astype(np.int8)
     rec = np.zeros(len(m.pos), dtype=[("p", "<f4", 3), ("uv", "<f4", 2), ("c", "u1", 4), ("n", "i1", 3), ("x", "u1")])
     rec["p"], rec["uv"], rec["c"], rec["n"] = m.pos, m.uv, m.col, nrm
-    uniq, inv = np.unique(rec.view(np.void(28)), return_inverse=True)
+    uniq, first, inv = np.unique(rec.view(np.void(28)), return_index=True, return_inverse=True)
+    m.pack_first = first   # (which corner each kept vertex is: tools/orre/cast.py)
     idx = inv.astype("<u4" if len(uniq) > 65535 else "<u2")
     head = struct.pack("<iIBBBBffBBBBfII", tex_index, rm, flags, ws & 3, wt & 3, 0, us, vs, *diff,
                        mat.get("alpha", 1.0), len(uniq), len(idx))
@@ -339,11 +340,23 @@ def anim_bytes(entries):
 
 def build(src, out):
     os.makedirs(out, exist_ok=True)
+
+    def texture(f, i):
+        """A model's texture I among the pack's (-1 none)"""
+        if not 0 <= i < len(f.raw_images):
+            return -1
+        raw = f.raw_images[i]
+        k = hashlib.sha1(repr(raw[:3]).encode() + raw[3] + bytes([raw[4]]) + raw[5]).digest()
+        if k not in tex_keys:
+            tex_keys[k] = len(tex_list)
+            tex_list.append(raw)
+        return tex_keys[k]
     map_conf = {m["file"]: m for m in orre_maps.load(src)}
     tex_keys = {}
     tex_list = []
     maps = []
     seen = {}
+    import cast
     import mail
     import ride
     import tv
@@ -370,7 +383,7 @@ def build(src, out):
                     tex_list.append(raw)
                 remap.append(tex_keys[k])
             body = [struct.pack("<I", len(sets))]
-            anims, first = [], 0
+            anims, objects, first = [], [], 0
             ms_list = f.ptr_list(f.u32(f.roots["scene_data"])) if "scene_data" in f.roots else []
             # (the room's doors: a door's model is the room's model set 0x1000 + n: colo_rooms.py Room.doors)
             door_sets = {d[6] & 0xFFF: (d[0], d[7]) for d in (map_conf.get(name) or {}).get("doors", []) if d[6]}
@@ -393,7 +406,12 @@ def build(src, out):
                         body.append(mesh_bytes(m, -(2 + si)))
                         continue
                     body.append(mesh_bytes(m, remap[m.tex] if 0 <= m.tex < len(remap) else -1))
-                if si < len(ms_list) and f.u32(ms_list[si]):
+                obj = cast.OBJECT_SETS.get(name, {})
+                if si in obj and si < len(ms_list) and f.u32(ms_list[si]):
+                    # (a piece the room's scripts move themselves: tools/orre/cast.py)
+                    objects.append(cast.record(f, f.u32(ms_list[si]), f.u32(ms_list[si] + 4), s, si, first, obj[si]))
+                    anims += [(first + i, k, p, smp, dr) for i, k, p, smp, dr in set_anims(f, ms_list[si], s) if k == 1]
+                elif si < len(ms_list) and f.u32(ms_list[si]):
                     anims += [(first + i, k, p, smp, dr) for i, k, p, smp, dr in set_anims(f, ms_list[si], s, door_sets.get(si))]
                 first += len(s)
             m_conf = map_conf.get(name)
@@ -410,6 +428,7 @@ def build(src, out):
             else:
                 body.append(struct.pack("<I", 0))
             body.append(anim_bytes(anims))   # (after the grid: a game from before reads none of it)
+            body.append(struct.pack("<I", len(objects)) + b"".join(objects))   # (and what the scripts move)
             raw_body = b"".join(body)
             maps.append((name, zlib.compress(raw_body, 9), len(raw_body)))
     # the props (src/data/orre_props.h: the rooms' people with no ORRE person: a sack, a truck, a statue, a POKeMON):
@@ -437,6 +456,30 @@ def build(src, out):
         body.append(struct.pack("<I", 0))
         raw_body = b"".join(body)
         maps.append(("*" + name, zlib.compress(raw_body, 9), len(raw_body)))
+    # the models that move (tools/orre/cast.py MODELS): "@<model>"
+    movers = [(stem, stem, which, parts, ()) for stem, (which, parts) in sorted(cast.MODELS.items())]
+    for name, stem, which, parts, drop in movers + [(k,) + v for k, v in sorted(cast.PARTS_OF.items())]:
+        found = sorted(p_ for arc in os.listdir(src) for p_ in [os.path.join(src, arc, stem + ".dat")] if os.path.exists(p_))
+        if not found:
+            print("note: no model %s.dat to move" % stem)
+            continue
+        f, root, _anims = hsd_anim.model(found[0])
+        ms_ = f.ptr_list(f.u32(f.roots["scene_data"]))[0]
+        ms = [m for i, m in enumerate(hsd.load_model(f, root)) if i not in drop]
+        body = [struct.pack("<I", 1), struct.pack("<B3xI", 0, len(ms))]
+        for m in ms:
+            # (SKARMORY's steel and UMBREON's coat are near black but for their shine, which isn't drawn: lifted)
+            mat = m.material or {}
+            for key, least in (("ambient", 128), ("diffuse", 112)):
+                if key in mat and max(mat[key][:3]) < least:
+                    up = least - max(mat[key][:3])
+                    mat[key] = tuple(v + up for v in mat[key][:3]) + tuple(mat[key][3:])
+            light_mesh(m, DEFAULT_LIGHTS)
+            body.append(mesh_bytes(m, texture(f, m.tex)))
+        body.append(struct.pack("<II", 0, 0))
+        body.append(struct.pack("<I", 1) + cast.record(f, root, f.u32(ms_ + 4), ms, 0, 0, parts, which, drop))
+        raw_body = b"".join(body)
+        maps.append(("@" + name, zlib.compress(raw_body, 9), len(raw_body)))
     # orre3d.pak
     head = struct.pack("<4sIII", b"ORZ3", VERSION, len(tex_list), len(maps))
     tex_table, tex_data = [], []
@@ -469,6 +512,9 @@ def build(src, out):
         files.append(("tv/%s.bin" % name, data, zlib.compress(data, 9)))
     # the P*DA's e-mails and their photos (tools/orre/mail.py)
     for name, data in mail.files(src):
+        files.append((name, data, zlib.compress(data, 9)))
+    # the paths the scenes' actors ride (tools/orre/cast.py)
+    for name, data in cast.paths(src):
         files.append((name, data, zlib.compress(data, 9)))
     # the bike ride between places (tools/orre/ride.py)
     data = ride.scene(src)

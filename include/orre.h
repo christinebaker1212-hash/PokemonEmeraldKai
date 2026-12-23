@@ -103,7 +103,12 @@ void Orre_Npcs_Clear(void);
 void Orre_Npcs_Place(void);
 void Orre_Npc_SetDisp(u32 index, bool8 show);
 void Orre_Npc_SetShown(u32 index, bool8 show);
-void Orre_Npc_SetPosition(u32 group, u32 index, float x, float z);
+// A picture of 8x8 tiles (4bpp) as BGR555 pixels, bit 15 the drawn ones (src/orre/orre_ride.c)
+void Orre_TilePic(u16 *out, const u8 *gfx, u32 w, u32 h, const u16 *pal, bool8 flip);
+void Orre_HeroOnBike(u32 thing);   // the player's look on Colosseum's bike (src/orre/orre_opening.c)
+void Orre_Npc_SetPosition(u32 group, u32 index, float x, float y, float z);
+u8 Orre_Npc_LocalId(u32 group, u32 index);
+const char *Orre_Npc_Model(u32 group, u32 index);   // a prop's model (NULL: a sprite, or no one)
 void Orre_Npc_SetAngle(u32 group, u32 index, float degrees);
 void Orre_Npc_FaceOther(u32 group, u32 index, u32 tgroup, u32 tindex);
 void Orre_StoneShimmer(void);                        // preReliveDisplayHokoraParticle
@@ -112,7 +117,7 @@ void Orre_Npc_LookAtPlayer(u32 group, u32 index);
 void Orre_Npc_LookEnd(u32 index);
 void Orre_Npc_FacePoint(u32 group, u32 index, float x, float z);   // peopleTurnToPoint
 void Orre_Npc_SetSpeed(u32 group, u32 index, float speed);           // peopleSetWalkSpeed
-u32 Orre_Npc_Props(const char **model, float *x, float *z, float *angle, u32 max);   // the props shown (o3d.c)
+u32 Orre_Npc_Props(const char **model, float *x, float *y, float *z, float *angle, u8 *localId, u32 max);   // the props shown (o3d.c)
 void Orre_Npc_MoveTo(u32 group, u32 index, float x, float z);
 void Orre_Npc_GoHome(u32 index);
 void Orre_Npc_MoveToOther(u32 group, u32 index, u32 tgroup, u32 tindex);

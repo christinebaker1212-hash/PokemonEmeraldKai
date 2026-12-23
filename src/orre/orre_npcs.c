@@ -92,6 +92,8 @@ struct Npc
     s16 pendX, pendY;    // ... where it ends
     const char *model;   // a prop's model (src/data/orre_props.h), drawn by o3d.c; NULL: a sprite
     s16 angle;           // its angle (degrees, as Colosseum's: 0 facing +Z)
+    bool8 exact;         // a prop put somewhere by a scene (std059): at exactly fx, fy, fz (the helicopter's flight)
+    float fx, fy, fz;
 };
 
 // peopleSetWalkSpeed (Colosseum's 1.0 a walk, 2.0 a run) as Kai's step speeds (Step)
@@ -319,8 +321,11 @@ void Orre_Npc_SetDisp(u32 index, bool8 show)
         sDisp[row / 8] &= ~(1 << (row % 8));
 }
 
+static void HeroShown(bool8 show);
+
 void Orre_Npcs_Clear(void)
 {
+    HeroShown(TRUE);
     sPartner.p = NULL;
     sCount = 0;
     sRoom = 0;
@@ -330,18 +335,55 @@ void Orre_Npcs_Clear(void)
 
 // ---- what the scripts do with them (orre_vm.c)
 
+// The player themselves (character 100: the bike rides up without them standing there, the lift has gone...), hidden
+// while a scene says so and never past it: the room left, or the player walking again
+#define NPC_HERO 100
+static bool8 sHeroHidden;
+static u8 sHeroFree;
+
+static void HeroShown(bool8 show)
+{
+    if (gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT && (sHeroHidden || !show))
+        gObjectEvents[gPlayerAvatar.objectEventId].invisible = !show;
+    sHeroHidden = !show;
+    sHeroFree = 0;
+}
+
+static void HeroHidden_Frame(void)
+{
+    if (!sHeroHidden)
+        return;
+    if (ArePlayerFieldControlsLocked() || O3D_CamActive() || gPaletteFade.active)
+        sHeroFree = 0;
+    else if (++sHeroFree > 90)
+    {
+        HeroShown(TRUE);
+        return;
+    }
+    if (gPlayerAvatar.objectEventId < OBJECT_EVENTS_COUNT)
+        gObjectEvents[gPlayerAvatar.objectEventId].invisible = TRUE;
+}
+
 void Orre_Npc_SetShown(u32 index, bool8 show)
 {
-    struct Npc *n = Of(index);
+    struct Npc *n;
+    if (index == NPC_HERO)
+    {
+        HeroShown(show);
+        return;
+    }
+    n = Of(index);
     if (n)
         Show(n, show);
 }
 
 // Colosseum's place (x, z): the tile it's on
-void Orre_Npc_SetPosition(u32 group, u32 index, float x, float z)
+void Orre_Npc_SetPosition(u32 group, u32 index, float x, float y, float z)
 {
     struct Npc *n;
     s16 tx, ty;
+    if ((group || index != NPC_HERO) && (n = Of(index)) != NULL && n->model)
+        n->exact = TRUE, n->fx = x, n->fy = y, n->fz = z;
     if (!O3D_ColoToTile(x, z, &tx, &ty))
         return;
     if (group == 0 && index == NPC_HERO)
@@ -395,9 +437,10 @@ void Orre_Npc_SetAngle(u32 group, u32 index, float degrees)
     Face(group, index, DirOfAngle((s32)degrees));
 }
 
-// The props shown now (o3d.c draws their models): each one's model, where it stands (Colosseum's x, z: its own spot
-// while it's on its starting tile, else its tile's middle) and its angle; at most MAX
-u32 Orre_Npc_Props(const char **model, float *x, float *z, float *angle, u32 max)
+// The props shown now (o3d.c draws their models): each one's model, where it stands (Colosseum's place: where a scene
+// put it, else its own spot while it's on its starting tile, else its tile's middle; Y NaN: on the ground), its angle
+// and its object's id; at most MAX
+u32 Orre_Npc_Props(const char **model, float *x, float *y, float *z, float *angle, u8 *localId, u32 max)
 {
     u32 i, k = 0;
     for (i = 0; i < sCount && k < max; i++)
@@ -408,13 +451,38 @@ u32 Orre_Npc_Props(const char **model, float *x, float *z, float *angle, u32 max
             continue;
         model[k] = n->model;
         angle[k] = n->angle;
-        if (O3D_ColoToTile(n->p->x, n->p->z, &tx, &ty) && tx == n->x && ty == n->y)
+        localId[k] = LocalId(n);
+        y[k] = __builtin_nanf("");
+        if (n->exact)
+        {
+            // (one that moves by itself stays off the ground, as its scene has it; the others stand on it)
+            x[k] = n->fx, z[k] = n->fz;
+            if (O3D_ModelThing(n->model))
+                y[k] = n->fy;
+        }
+        else if (O3D_ColoToTile(n->p->x, n->p->z, &tx, &ty) && tx == n->x && ty == n->y)
             x[k] = n->p->x, z[k] = n->p->z;
         else if (!O3D_TileToColo(n->x, n->y, &x[k], &z[k]))
             continue;
         k++;
     }
     return k;
+}
+
+// Person INDEX of GROUP as the field knows them (0: nobody), and their model when they're a prop (NULL: a sprite)
+u8 Orre_Npc_LocalId(u32 group, u32 index)
+{
+    struct Npc *n;
+    if (group == 0 && index == NPC_HERO)
+        return LOCALID_PLAYER;
+    n = Of(index);
+    return n ? LocalId(n) : 0;
+}
+
+const char *Orre_Npc_Model(u32 group, u32 index)
+{
+    struct Npc *n = group == 0 && index == NPC_HERO ? NULL : Of(index);
+    return n ? n->model : NULL;
 }
 
 static bool8 Where(u32 group, u32 index, s16 *x, s16 *y)
@@ -587,6 +655,13 @@ static void StartPath(struct Npc *n, u32 index, u8 localId, u8 *path, u8 k, s16 
 {
     if (k == 0)
         return;
+    if (n && n->model)
+    {
+        // (a prop walks along the ground, turned the way it goes)
+        n->exact = FALSE;
+        if (tx != n->x || ty != n->y)
+            n->angle = abs(tx - n->x) > abs(ty - n->y) ? (tx > n->x ? 90 : 270) : (ty > n->y ? 0 : 180);
+    }
     if (n && n->shown && Object(n) == NULL && path == n->path)
     {
         // (just shown, its object not made yet: the walk starts with it, from where it stands: Orre_Npcs_Frame)
@@ -1001,6 +1076,7 @@ static void StoneFrame(void)
 void Orre_Npcs_Frame(void)
 {
     u32 i;
+    HeroHidden_Frame();
     StoneFrame();
     if (sPartner.p != NULL && sPartner.shown && Object(&sPartner) == NULL)
     {

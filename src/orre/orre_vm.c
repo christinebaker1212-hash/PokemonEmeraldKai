@@ -93,7 +93,7 @@ struct Bank
 };
 
 enum { T_FREE, T_RUN, T_WAIT, T_DONE };
-enum { W_NONE, W_FRAMES, W_MESSAGE, W_MESSAGE_KEY, W_YESNO, W_BATTLE, W_MOVE, W_SCREEN, W_FANFARE, W_CAMERA, W_THREAD, W_FADE, W_NEWS, W_CAM_MOVE };
+enum { W_NONE, W_FRAMES, W_MESSAGE, W_MESSAGE_KEY, W_YESNO, W_BATTLE, W_MOVE, W_SCREEN, W_FANFARE, W_CAMERA, W_THREAD, W_FADE, W_NEWS, W_CAM_MOVE, W_THING };
 
 // Kai's screens a scene opens (W_SCREEN): Orre_EventScript_VmHoldLoop goes to them while the scene waits
 enum { SCREEN_NONE, SCREEN_SHOP, SCREEN_PC, SCREEN_WARP, SCREEN_CHOICE, SCREEN_RELIC, SCREEN_NAME, SCREEN_PARTY, SCREEN_FORGET, SCREEN_RENAME, SCREEN_STAFF_ROLL };
@@ -124,6 +124,7 @@ struct Thread
     u32 message;          // W_MESSAGE*: the line shown (shown again if the field hid it)
     u16 battle;           // W_BATTLE: the battle asked for
     u32 moveGroup, moveIndex;   // W_MOVE: the person whose walk it waits for
+    u32 thing;            // W_THING: the piece whose animation it waits for (o3d_cast.inc.c)
     u8 seq, slot, giveState;   // Colosseum's own C for this step (orre_seq.inc.c), the party slot chosen
     s32 seqState, v[4];
     bool8 course;         // W_BATTLE: MT. BATTLE's course for coupons (orre_seq.inc.c)
@@ -479,18 +480,17 @@ enum
 
 // Natives that change nothing Kai shows yet, with what Colosseum's scripts expect back: sounds and music (until the
 // music is converted), the scene's own camera moves and modes (the field camera stays; shots play: o3d_cam.c),
-// models' and map objects' animations, lights, people's internal flags and walking speed, story gates (left open),
-// doors and elevators (the maps' own links), the TV's channel
+// lights, people's internal flags and walking speed, story gates (left open),
+// the TV's channel
 static const struct { u16 n; u8 ret; } sQuiet[] = {
     {130, 0},
     {38, 0}, {39, 0}, {48, 0}, {127, 0}, {147, 0},
     {148, 0}, {149, 0}, {156, 0}, {170, 1}, {126, 0},
-    {113, 0}, {114, 0}, {115, 0}, {116, 0}, {117, 1}, {154, 0}, {178, 1}, {190, 0}, {191, 0},
-    {193, 1}, {221, 0}, {244, 0}, {70, 0}, {168, 0}, {231, 0},
+    {178, 1}, {190, 0}, {191, 0}, {193, 1}, {244, 0}, {231, 0},
     {63, 0}, {64, 0}, {76, 0}, {77, 0}, {151, 0}, {155, 1},
-    {97, 0}, {197, 0}, {161, 0}, {162, 0}, {136, 0}, {144, 0},
+    {161, 0}, {162, 0}, {136, 0}, {144, 0},
     {111, 0}, {49, 0}, {189, 0},
-    {196, 0}, {166, 0},
+    {196, 0},
     {225, 0}, {246, 0},   // (the party noted for a challenge's check; the save's continue point: Kai's save)
 };
 
@@ -898,6 +898,87 @@ static u32 CtrlDoor(u32 index, u32 mode)
     return 0;
 }
 
+// The lifts of Colosseum's door table (type 2): the model set, its joint people stand on, its animations (-1: none):
+// the doors opening and closing, and the two ways it goes
+static const struct { u8 index, part; s8 open, close, a, b; u16 room; u32 res; } sLifts[] = {
+    {136, 0, 0, 1, 3, 2, 11, 0x01C91000},    // M1_gym_1F
+    {142, 1, -1, -1, 0, 1, 58, 0x00D81002},  // M4_subway_B2_1
+    {160, 1, 0, 1, 2, 3, 117, 0x022A1003},   // D4_tower_2F
+    {161, 1, 0, 1, 2, 3, 117, 0x022A1002},
+    {162, 3, 0, 1, 2, 3, 118, 0x02CA1001},   // D4_casino_colo
+    {171, 3, 0, 1, 2, 3, 118, 0x02CA1000},
+};
+
+static s32 LiftOf(u32 index)
+{
+    u32 i;
+    for (i = 0; i < ARRAY_COUNT(sLifts); i++)
+        if (sLifts[i].index == index && sLifts[i].room == sRoom)
+            return i;
+    return -1;
+}
+
+// ---- what the scripts move themselves (o3d_cast.inc.c), by Colosseum's resource ids
+static struct { u32 res, thing; } sOpened[12];
+
+static u32 ThingOfRes(u32 res)
+{
+    u32 i;
+    for (i = 0; i < ARRAY_COUNT(sOpened); i++)
+        if (sOpened[i].res == res && res != 0)
+            return sOpened[i].thing;
+    return O3D_SetThing(res);
+}
+
+static u32 OpenRes(u32 res)   // std112_modelGetResourceID: the id itself is the script's handle
+{
+    u32 i;
+    if (ThingOfRes(res))
+        return res;
+    for (i = 0; i < ARRAY_COUNT(sOpened); i++)
+        if (sOpened[i].res == 0)
+        {
+            if ((sOpened[i].thing = O3D_OpenThing(res)) != 0)
+                sOpened[i].res = res;
+            if (res == 0x0C6C0400)   // (bike_pokemon.dat: the arrival at the OUTSKIRT STAND, the player on it)
+                Orre_HeroOnBike(sOpened[i].thing);
+            break;
+        }
+    MPNet_Log("orre vm: resource %08X %s", res, i < ARRAY_COUNT(sOpened) && sOpened[i].res ? "opened" : "not opened");
+    return res;
+}
+
+static void CloseRes(u32 res)
+{
+    u32 i;
+    for (i = 0; i < ARRAY_COUNT(sOpened); i++)
+        if (sOpened[i].res == res && res != 0)
+        {
+            O3D_CloseThing(sOpened[i].thing);
+            sOpened[i].res = 0;
+        }
+}
+
+// A person's own model that moves (the UFO...), 0: a sprite, or a still prop
+static u32 ThingOfPerson(u32 group, u32 index)
+{
+    const char *model = Orre_Npc_Model(group, index);
+    return model ? O3D_ModelThing(model) : 0;
+}
+
+// std070_characterAttachToCharacter(GROUP, PERSON, TO GROUP, TO, JOINT): who rides (or a resource) on whose joint
+static void Attach(u32 group, u32 index, u32 togroup, u32 to, u32 joint)
+{
+    u32 on = to > 0xFFFF ? ThingOfRes(to) : ThingOfPerson(togroup, to);
+    if (on == 0)
+        return;
+    if (index > 0xFFFF)
+        O3D_ThingRide(ThingOfRes(index), on, joint);
+    else
+        O3D_Ride(Orre_Npc_LocalId(group, index), on, joint);
+    MPNet_Log("orre vm: %X rides %X, joint %u", index, to, joint);
+}
+
 // A room's start (the decomp's floorInitDoors): each door open or closed by its flag. A door that opens when walked
 // up to starts shut every time (its flag is one of Colosseum's first 150, the ones a room's stay lasts)
 static void InitDoors(u32 room)
@@ -909,6 +990,9 @@ static void InitDoors(u32 room)
         if (d->room == room)
             CtrlDoor(d->index, d->type != 2 && !d->touch && d->open && Orre_Flag(d->open) ? 1 : 3);
     }
+    for (i = 0; i < ARRAY_COUNT(sLifts); i++)
+        if (sLifts[i].room == room && sLifts[i].close >= 0)
+            O3D_ThingEnd(O3D_SetThing(sLifts[i].res), sLifts[i].close);   // (its doors shut)
 }
 
 // The closed gate that covers tile X, Y in this room: its row + 1, 0 none
@@ -1032,6 +1116,54 @@ u32 Orre_Vm_UseHere(u32 colo)
 }
 
 #include "orre_seq.inc.c"
+
+// floorEventCtrlElevator(ROOM, LIFT, COMMAND, GROUP, PERSON): the parts that wait (its doors: commands 1 on, 2 off) are
+// orre_seq.inc.c's SeqLift. BOTH: floorEventElevatorMain with RUI along, she and the player together (WAY 0 the player
+// behind, 1 in front)
+static u32 CtrlLift(struct Thread *t, u32 index, u32 command, u32 group, u32 person, bool8 both, u8 way)
+{
+    s32 l = LiftOf(index), anim;
+    u32 thing;
+    if (l < 0 || (thing = O3D_SetThing(sLifts[l].res)) == 0)
+        return (u32)-1;
+    if ((command & 0x7F) == 1 || (command & 0x7F) == 2)
+    {
+        t->v[0] = l, t->v[1] = command, t->v[2] = group, t->v[3] = person, t->slot = both;
+        t->seq = SEQ_LIFT, t->seqState = 0;
+        return 0;
+    }
+    t->thing = thing;
+    if (command == 0xC0)
+    {
+        t->seq = SEQ_LIFT_STOP, t->seqState = 0;
+        return 0;
+    }
+    anim = command & 4 ? sLifts[l].a : command & 8 ? sLifts[l].b : -1;
+    if (anim < 0)
+        return (u32)-1;
+    if (command & 0x20)
+    {
+        u8 who = Orre_Npc_LocalId(group, person);
+        O3D_Ride(who, thing, sLifts[l].part);
+        O3D_RidePlace(who, 0.0f, 0.0f, both ? way ? 5.0f : -5.0f : 0.0f);
+        if (both)
+        {
+            who = Orre_Npc_LocalId(0, 101);
+            O3D_Ride(who, thing, sLifts[l].part);
+            O3D_RidePlace(who, 0.0f, 0.0f, way ? -5.0f : 5.0f);
+        }
+    }
+    if (command & 0x10)
+        O3D_ThingEnd(thing, anim);
+    else
+        O3D_ThingPlay(thing, anim, 0.0f, FALSE);
+    MPNet_Log("orre vm: lift %u, command %X", index, command);
+    if (command & 0x40)
+        t->seq = SEQ_LIFT_STOP, t->seqState = 0;
+    else if (command & 0x80)
+        OrreSound_Play(0x45, 100, FALSE);
+    return 0;
+}
 
 // The TIME FLUTE from the BAG, at the stone
 void Orre_Vm_PlayFlute(u32 script)
@@ -1320,7 +1452,29 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
     case N_THREAD_YIELD:
         t->frames = 1, t->wait = W_FRAMES;
         return 0;
-    case N_MODEL_RES: return ARG(0).u;
+    case N_MODEL_RES: return OpenRes(ARG(0).u);
+    case 113: CloseRes(ARG(0).u); return 0;
+    case 114: O3D_ThingShow(ThingOfRes(ARG(0).u), ARG(1).u != 0); return 0;   // mapObjectSetVisibility
+    case 115: O3D_ThingPlay(ThingOfRes(ARG(0).u), ARG(1).u, Number(ARG(2)), ARG(3).u != 0); return 0;
+    case 116: O3D_ThingStop(ThingOfRes(ARG(0).u)); return 0;
+    case 117:   // scriptWaitSyncMotion(RESOURCE, WAIT)
+        t->thing = ThingOfRes(ARG(0).u);
+        if (ARG(1).u && O3D_ThingPlaying(t->thing))
+            t->wait = W_THING;
+        return !O3D_ThingPlaying(t->thing);
+    case 70: Attach(ARG(0).u, ARG(1).u, ARG(2).u, ARG(3).u, ARG(4).u); return 0;
+    case 166:   // mapObjectAttachToObject(PERSON, RESOURCE, JOINT)
+        if (ThingOfRes(ARG(1).u))
+            O3D_Ride(Orre_Npc_LocalId(1, ARG(0).u), ThingOfRes(ARG(1).u), ARG(2).u);
+        return 0;
+    case 168: O3D_RideOff(Orre_Npc_LocalId(ARG(0).u, ARG(1).u)); return 0;
+    case 221:   // mapObjectLinkParticles(MODEL, PARTICLES, JOINT): the ending's helicopter burning
+        if (ThingOfRes(ARG(0).u))
+            O3D_Effect(0, O3D_FX_FIRE, 0, 0, 0, 40.0f, 0, ThingOfRes(ARG(0).u));
+        return 0;
+    case 97: return CtrlLift(t, ARG(1).u, ARG(2).u, ARG(3).u, ARG(4).u, FALSE, 0);
+    case 197:   // floorEventElevatorMain(ROOM, LIFT, COMMAND, WAY): the player, and RUI when she's along
+        return CtrlLift(t, ARG(1).u, ARG(2).u, 0, 100, Orre_Flag(ORRE_FLAG_RUI_FOLLOWS), ARG(3).u);
     case N_PARTY_STATUS:   // std216_partyStatusUpdate_8ae: mode 0 the party healed and counted (between a colosseum's
         if (ARG(0).u == 0)   // rounds); 1 the battle's own states cleared
         {
@@ -1440,13 +1594,24 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
     case N_TV_NEWS: NewsEvent(t); return 1;
     case 171: O3D_TvSet(sRoom, ARG(0).s); return 1;   // std171_mapSetTextureChange(CHANNEL): the room's TV
     case 211: TvByStory(); return 1;                 // std211_tvSetChannelByStory
-    case N_PEOPLE_WAIT_SYNC: case N_CHAR_SET_ANIM: return 1;
+    case N_CHAR_SET_ANIM: case 154:   // (a person's own model: the UFO, the truck; a sprite has none of these)
+        O3D_ThingPlay(ThingOfPerson(ARG(0).u, ARG(1).u), ARG(2).u, Number(ARG(3)), ARG(4).u != 0);
+        return n == 154 ? 0 : 1;
+    case N_PEOPLE_WAIT_SYNC:
+        t->thing = ThingOfPerson(ARG(0).u, ARG(1).u);
+        if (ARG(2).u && O3D_ThingPlaying(t->thing))
+            t->wait = W_THING;
+        return !O3D_ThingPlaying(t->thing);
     // ---- the room's people (orre_npcs.c)
     case N_PEOPLE_VISIBLE: Orre_Npc_SetShown(ARG(1).u, ARG(2).u != 0); return 0;
     case N_FLOOR_CHAR_DISP: Orre_Npc_SetDisp(ARG(0).u, ARG(1).u != 0); return 0;
     case N_PEOPLE_OPEN: Orre_Npc_SetShown(ARG(1).u, TRUE); return 0;
     case N_PEOPLE_CLOSE: Orre_Npc_SetShown(ARG(1).u, FALSE); return 0;
-    case N_SET_POSITION: Orre_Npc_SetPosition(ARG(0).u, ARG(1).u, ARG(2).f, ARG(4).f); return 0;
+    case N_SET_POSITION:
+        // (someone on a lift, in the UFO: their place on it)
+        if (!O3D_RidePlace(Orre_Npc_LocalId(ARG(0).u, ARG(1).u), Number(ARG(2)), Number(ARG(3)), Number(ARG(4))))
+            Orre_Npc_SetPosition(ARG(0).u, ARG(1).u, Number(ARG(2)), Number(ARG(3)), Number(ARG(4)));
+        return 0;
     case N_SET_ROTATION: Orre_Npc_SetAngle(ARG(0).u, ARG(1).u, ARG(3).f); return 0;
     case N_TURN_TO_ANGLE: Orre_Npc_SetAngle(ARG(0).u, ARG(1).u, ARG(2).f); return 0;
     case 218:   // scriptSetPokemonNakigoe(species): a town's POKeMON talked to cries (Colosseum's numbers are Gen 3's
@@ -1753,6 +1918,10 @@ static void Poll(struct Thread *t)
         if (!gPaletteFade.active)
             t->wait = W_NONE;
         break;
+    case W_THING:
+        if (!O3D_ThingPlaying(t->thing))
+            t->wait = W_NONE;
+        break;
     case W_CAM_MOVE:
         if (!O3D_FreeMoving())
             t->wait = W_NONE;
@@ -2037,6 +2206,11 @@ void Orre_Vm_Stop(void)
     sHolder = NULL;
     sHoldPending = FALSE;
     HoldLock();
+    if (sRoom)
+    {
+        memset(sOpened, 0, sizeof(sOpened));
+        O3D_ThingsClear();   // (what its scenes had moving)
+    }
     sRoom = 0;
     Orre_Npcs_Clear();
     Orre_Treasure_Clear();
@@ -2100,6 +2274,8 @@ void Orre_Vm_RoomEntered(void)
         for (i = 0; i < ORRE_GATE_COUNT; i++)
             if (sOrreGates[i].room == room && sOrreGates[i].closed)
                 SetGate(sOrreGates[i].gate, TRUE);
+        memset(sOpened, 0, sizeof(sOpened));
+        O3D_ThingsRoom();
         InitDoors(room);
     }
     for (k = 0x28; k <= 0x34; k += 4)   // (+ 0x28 the room's sound script: its song, its wind)

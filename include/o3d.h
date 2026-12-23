@@ -66,6 +66,32 @@ float O3D_TestGround(s32 mapX, s32 mapY, float near);   // tests: the ground's h
 bool8 O3D_TileToColo(s16 x, s16 y, float *cx, float *cz);
 bool8 O3D_ColoToTile(float cx, float cz, s16 *x, s16 *y);
 const char *O3D_RoomFile(u16 *room);
+// What Colosseum's scripts and scenes move themselves (src/orre/o3d_cast.inc.c): "things" by number, 0 none
+u32 O3D_SetThing(u32 res);                 // a piece of the room shown (0xRRRR10NN)
+u32 O3D_ModelThing(const char *name);      // a model that moves (the UFO, the truck: tools/orre/cast.py MODELS)
+u32 O3D_OpenThing(u32 res);                // std112: a path or a model opened by a script
+void O3D_CloseThing(u32 thing);
+void O3D_ThingPlay(u32 thing, u32 anim, float frame, bool8 loop);
+void O3D_ThingEnd(u32 thing, u32 anim);    // held at ANIM's last frame
+void O3D_ThingStop(u32 thing);
+void O3D_ThingShow(u32 thing, bool8 show);
+bool8 O3D_ThingPlaying(u32 thing);         // an animation that ends, still on its way
+void O3D_ThingRide(u32 thing, u32 on, u32 part);   // an opened thing carried by another's joint
+bool8 O3D_ThingPlace(u32 thing, u32 part, float out[3]);   // where a joint is (Colosseum's units)
+void O3D_Ride(u8 localId, u32 thing, u32 part);    // std070: a person on a thing's joint
+void O3D_RideOff(u8 localId);
+bool8 O3D_RidePlace(u8 localId, float x, float y, float z);   // ... where on it (std059); FALSE: riding nothing
+bool8 O3D_RiderPlace(u8 localId, float out[3]);
+void O3D_ThingsClear(void);
+void O3D_ThingsRoom(void);                 // a room entered: its pieces as Colosseum loads them
+// The opening's people: card I (0-15) of the nine 32x32 field frames PX (BGR555, bit 15 solid) on a thing's joint,
+// HEIGHT tall there (Colosseum's units); NULL: none
+#define CARD_PX 128
+void O3D_CardFrame(u16 *out, const u16 *in);   // a 32x32 frame as a card's: BGR555, bit 15 the drawn pixels
+void O3D_Card(u32 i, const u16 *px, u32 thing, u32 part, float height, float ox, float oy, float oz);
+// A blast, smoke, fire or dust (0-7) at a place, on a thing's joint 0 or in the room (0), from START frames (60ths) on
+enum { O3D_FX_NONE, O3D_FX_BLAST, O3D_FX_SMOKE, O3D_FX_FIRE, O3D_FX_DUST };
+void O3D_Effect(u32 i, u8 kind, float x, float y, float z, float size, s32 start, u32 thing);
 bool8 O3D_RoomEntry(u16 room, u32 entry, u16 *map, s16 *x, s16 *y);   // floorLink's destination
 u32 O3D_EntryAt(s16 x, s16 y);
 

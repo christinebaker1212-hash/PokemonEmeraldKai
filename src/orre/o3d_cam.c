@@ -408,13 +408,13 @@ bool8 O3D_CamDone(void)
     return !sCam.on || (!sCam.loop && sCam.frame >= sCam.end);
 }
 
-// Every frame (o3d.c): the shot moves on, Colosseum's 60 frames a second as Kai's
+// Every frame (o3d.c): the shot moves on, half a frame a picture as Colosseum's (cameraPlayAnime's rate: 30 a second)
 void O3D_CamTick(void)
 {
     FreeTick();
     if (!sCam.on)
         return;
-    sCam.frame += 1.0f;
+    sCam.frame += 0.5f;
     if (sCam.loop && sCam.end > 0 && sCam.frame > sCam.end)
         sCam.frame -= sCam.end;
     if (sCam.frame > sCam.end)

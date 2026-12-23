@@ -80,7 +80,22 @@ typedef struct
     float *anim;
     OVtx *v0;
     float c0[3], su, sv, du, dv;
+    u8 hide, skinned;        // a piece the scripts have out of sight (src/orre/o3d_cast.inc.c)
+    u32 *vi, vbase;          // a skinned model's: each corner's vertex, and its first among the model's
 } OMesh;
+
+// A set the scripts move themselves (tools/orre/cast.py's record): its animations, and where it is in one
+typedef struct { u32 period, count; float *parts, *mats; s16 *vtx; } OObjAnim;
+typedef struct
+{
+    u32 set, n, kind, nj, np, nverts, na;
+    u32 part[4];
+    s32 *mesh, *mj;          // its meshes (-1: left out), each one's joint
+    OObjAnim *a;
+    bool8 hidden, loop, playing;
+    u32 anim;
+    float frame;
+} OObj;
 
 // Colosseum's doors (src/orre/orre_vm.c CtrlDoor), by their number in its door table: open or shut, how far along
 // the opening animation (frames), and that animation's length
@@ -118,6 +133,8 @@ typedef struct
     u32 nmesh;
     OMesh *mesh;
     float tile, x0, z0;       // Colosseum's units: a tile's size, the grid's corner (O3D_TileToColo)
+    u32 nobj;
+    OObj *obj;                // what its scripts move
 } OMap;
 
 #define TV_SIZE 64   // a TV's picture (tools/orre/tv.py SIZE)
@@ -354,9 +371,95 @@ static void TrimDoors(OMap *om)
     }
 }
 
+// The sets the scripts move (tools/orre/cast.py record), after the rest: a pack from before has none
+static void ObjsLoad(OMap *om, Reader *r, const s32 *fileToMesh, const u32 *fileVerts, u32 fileMesh)
+{
+    u32 n, k, i, j, count;
+    if (r->bad || r->left < 4)
+        return;
+    Take(r, &n, 4);
+    if (n == 0 || n > 64)
+        return;
+    om->obj = calloc(n, sizeof(OObj));
+    for (k = 0; k < n && !r->bad; k++)
+    {
+        OObj *o = &om->obj[k];
+        u32 first, base = 0;
+        Take(r, &o->set, 4);
+        Take(r, &first, 4);
+        Take(r, &o->n, 4);
+        Take(r, &o->kind, 4);
+        Take(r, &o->nj, 4);
+        Take(r, &o->np, 4);
+        if (r->bad || o->np > 4 || o->n > fileMesh || first + o->n > fileMesh)
+            break;
+        Take(r, o->part, o->np * 4);
+        Take(r, &o->nverts, 4);
+        Take(r, &o->na, 4);
+        o->mesh = malloc(sizeof(s32) * (o->n + 1));
+        o->mj = malloc(sizeof(s32) * (o->n + 1));
+        for (i = 0; i < o->n; i++)
+        {
+            OMesh *me = NULL;
+            o->mesh[i] = fileToMesh[first + i], o->mj[i] = -1;
+            if (o->mesh[i] >= 0)
+            {
+                me = &om->mesh[o->mesh[i]];
+                me->vbase = base;
+                me->skinned = o->kind != 1;
+                me->r *= 1.5f;
+                if (me->v0 == NULL)
+                {
+                    me->v0 = malloc(sizeof(OVtx) * (me->count + 1));
+                    memcpy(me->v0, me->v, sizeof(OVtx) * me->count);
+                    memcpy(me->c0, me->c, sizeof(me->c0));
+                }
+            }
+            base += fileVerts[first + i];
+        }
+        if (o->kind == 1)
+            Take(r, o->mj, o->n * 4);
+        o->a = calloc(o->na + 1, sizeof(OObjAnim));
+        for (i = 0; i < o->na && !r->bad; i++)
+        {
+            OObjAnim *a = &o->a[i];
+            Take(r, &a->period, 4);
+            Take(r, &a->count, 4);
+            count = a->count;
+            if (r->bad || count == 0 || (u64)count * (o->np * 48 + (o->kind == 1 ? o->nj * 48 : o->nverts * 6)) > r->left)
+            {
+                r->bad = r->bad || count != 0;
+                a->count = 0;
+                continue;
+            }
+            a->parts = malloc(count * o->np * 48 + 1);
+            Take(r, a->parts, count * o->np * 48);
+            if (o->kind == 1)
+            {
+                a->mats = malloc(count * o->nj * 48 + 1);
+                Take(r, a->mats, count * o->nj * 48);
+                for (j = 0; j < o->n; j++)
+                    if (o->mj[j] >= (s32)o->nj)
+                        o->mj[j] = -1;
+            }
+            else
+            {
+                a->vtx = malloc(count * o->nverts * 6 + 1);
+                Take(r, a->vtx, count * o->nverts * 6);
+            }
+        }
+        if (o->kind != 1 && base != o->nverts)
+            o->na = 0;   // (not its meshes' vertices: it stands still)
+        o->loop = o->playing = TRUE;
+        om->nobj = k + 1;
+    }
+    if (om->nobj)
+        printf("[o3d] ORRE's %u sets for the scripts\n", om->nobj);
+}
+
 static bool8 RoomLoad(OMap *om, const char *file, s32 i)
 {
-    u32 m, set, ns, nm, mi, has, x, y, fileMesh = 0;
+    u32 m, set, ns, nm, mi, has, x, y, fileMesh = 0, *fileVerts = NULL;
     s32 pm = -1, *fileToMesh = NULL;
     Reader afterHas, anims;
     unsigned long rawSize;
@@ -478,6 +581,8 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
             u32 thisFile = fileMesh++;
             fileToMesh = realloc(fileToMesh, sizeof(s32) * fileMesh);
             fileToMesh[thisFile] = -1;
+            fileVerts = realloc(fileVerts, sizeof(u32) * fileMesh);
+            fileVerts[thisFile] = 0;
             Take(&meshes, &tex, 4);
             Take(&meshes, &rm, 4);   // (HSD's render mode; see-through is in flags)
             Take(&meshes, &flags, 1);
@@ -488,6 +593,7 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
             Take(&meshes, &alpha, 4);
             Take(&meshes, &nv, 4);
             Take(&meshes, &ni, 4);
+            fileVerts[thisFile] = nv;
             vtx = Skip(&meshes, nv * 28);
             idx = Skip(&meshes, ni * (nv > 65535 ? 4 : 2));
             (void)rm;
@@ -505,6 +611,7 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
             me->rs = wrap[0] != 0, me->rt = wrap[1] != 0, me->fs = wrap[0] == 2, me->ft = wrap[1] == 2;
             me->count = ni - ni % 3;
             me->v = malloc(sizeof(OVtx) * me->count);
+            me->vi = malloc(sizeof(u32) * me->count);   // (kept only for a skinned model of the scripts': ObjsLoad)
             for (j = 0; j < me->count; j++)
             {
                 u32 vi = 0;
@@ -521,6 +628,8 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
                 }
                 if (vi >= nv)
                     vi = 0;
+                if (me->vi)
+                    me->vi[j] = vi;
                 v = vtx + vi * 28;
                 memcpy(p, v, 20);
                 d->x = (p[0] - x0) * S, d->y = p[1] * S, d->z = (p[2] - z0) * S;
@@ -591,7 +700,15 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
         }
         if (moving)
             printf("[o3d] ORRE's %s: %u meshes move\n", file, moving);
+        ObjsLoad(om, &anims, fileToMesh, fileVerts, fileMesh);
     }
+    for (m = 0; m < om->nmesh; m++)
+        if (!om->mesh[m].skinned)
+        {
+            free(om->mesh[m].vi);
+            om->mesh[m].vi = NULL;
+        }
+    free(fileVerts);
     free(fileToMesh);
     free(b);
     if (meshes.bad)
@@ -623,7 +740,18 @@ static void SceneFree(void)
         free(sScene.mesh[k].v);
         free(sScene.mesh[k].v0);
         free(sScene.mesh[k].anim);
+        free(sScene.mesh[k].vi);
     }
+    for (k = 0; k < sScene.nobj; k++)
+    {
+        u32 a;
+        for (a = 0; a < sScene.obj[k].na; a++)
+            free(sScene.obj[k].a[a].parts), free(sScene.obj[k].a[a].mats), free(sScene.obj[k].a[a].vtx);
+        free(sScene.obj[k].a);
+        free(sScene.obj[k].mesh);
+        free(sScene.obj[k].mj);
+    }
+    free(sScene.obj);
     free(sScene.mesh);
     free(sScene.blocks);
     free(sScene.hn);
@@ -866,8 +994,9 @@ static void ShotView(void)
     // (the shot's picture is the screen above Kai's message box, SHOT_LINES of the 160: Colosseum frames its people
     // over the whole picture and speaks in bubbles; under Kai's box their bodies, and often all of them, were out of
     // sight: the user, 2026-11-10. What the shot sees below its own picture lies under the box)
-    sView.ax = DISPLAY_WIDTH / 2, sView.ay = SHOT_LINES / 2;
-    sView.focal = (SHOT_LINES / 2) / tanf(fov * 0.5f * 3.14159265f / 180.0f);
+    // (the opening's rooms have no words: the whole picture)
+    sView.ax = DISPLAY_WIDTH / 2, sView.ay = (sSceneOn ? DISPLAY_HEIGHT : SHOT_LINES) / 2;
+    sView.focal = ((sSceneOn ? DISPLAY_HEIGHT : SHOT_LINES) / 2) / tanf(fov * 0.5f * 3.14159265f / 180.0f);
 }
 
 // A player just arrived on a map: the ground of the entry they land on, where its tile has more than one (PHENAC's
@@ -884,6 +1013,8 @@ static float ArrivalHeight(void)
             return sOrreArrivals[i].h;
     return 0.0f;
 }
+
+static bool8 RiderSprite(u16 spriteId, float *wx, float *wy, float *wz);   // (o3d_cast.inc.c)
 
 static void SetupView(void)
 {
@@ -903,6 +1034,8 @@ static void SetupView(void)
     sView.tx = sView.camX + sView.ax;
     sView.tz = sView.camY + sView.ay;
     sView.ty = GroundAt(sView.tx, sView.tz, sView.havePlayerH ? sView.playerH : ArrivalHeight());
+    if (cam == OBJECT_EVENTS_COUNT)
+        RiderSprite(gObjectEvents[gPlayerAvatar.objectEventId].spriteId, &sView.tx, &sView.ty, &sView.tz);   // (on a lift, a train)
     sView.playerH = sView.ty;
     sView.havePlayerH = TRUE;
     sView.eye[0] = sView.tx;
@@ -1065,6 +1198,7 @@ void O3D_PlaceSprite(u16 spriteId, s32 x, s32 feetY, s32 *outX, s32 *outY, float
     if (spriteId < MAX_SPRITES && (u8)(sView.frame - sSpriteHFrame[spriteId]) <= 2)
         near = sSpriteH[spriteId];
     h = GroundAt(wx, wz, near);
+    RiderSprite(spriteId, &wx, &h, &wz);   // (someone on a lift, in a train: std070)
     if (spriteId < MAX_SPRITES)
     {
         sSpriteH[spriteId] = h;
@@ -1497,7 +1631,7 @@ static void DrawMesh(const OMesh *g, int pass)
 {
     u32 i;
     float sx, sy, d;
-    if ((g->alpha < 31) != pass)
+    if ((g->alpha < 31) != pass || g->hide)
         return;
     if (Project(g->c[0], g->c[1], g->c[2], &sx, &sy, &d))
     {
@@ -1604,66 +1738,93 @@ static void OutlineProps(void)
             }
 }
 
-static void DrawProps(const OMap *g)
+// The room's props this frame, each where it stands (Colosseum's units): the people with no sprite and the treasures
+static struct { const char *model; float base[12]; u8 localId; } sProp[PROPS_SHOWN];
+static u32 sProps;
+#include "o3d_cast.inc.c"   // what the scripts and scenes move themselves
+
+static void PlaceProps(const OMap *g)
 {
     const char *model[PROPS_SHOWN];
     float x[PROPS_SHOWN], y[PROPS_SHOWN], z[PROPS_SHOWN], angle[PROPS_SHOWN];
-    u32 people = Orre_Npc_Props(model, x, z, angle, PROPS_SHOWN), i, k, j, pass;
+    u8 localId[PROPS_SHOWN];
+    u32 people = Orre_Npc_Props(model, x, y, z, angle, localId, PROPS_SHOWN), i, k;
     u32 n = people + Orre_Treasure_Props(model + people, x + people, y + people, z + people, angle + people, PROPS_SHOWN - people);
     float S = 16.0f / g->tile;
+    for (i = 0; i < MOVERS; i++)
+        sMover[i].placed = FALSE;
+    sProps = n;
     for (i = 0; i < n; i++)
     {
-        const OMap *pm = PropModel(model[i]);
-        float a = angle[i] * 3.14159265f / 180.0f, c = cosf(a), sn = sinf(a);
-        float wx = (x[i] - g->x0) * S, wz = (z[i] - g->z0) * S, wy;
-        if (pm == NULL)
-            continue;
-        wy = i < people ? GroundAt(wx, wz, sView.ty) : y[i] * S;   // (a treasure's own height: a shelf, a table)
-        for (pass = 0; pass < 2; pass++)
-            for (k = 0; k < pm->nmesh; k++)
+        float a = angle[i] * 3.14159265f / 180.0f, c = cosf(a), sn = sinf(a), *b = sProp[i].base;
+        u8 id;
+        Mtx34 on;
+        sProp[i].model = model[i];
+        sProp[i].localId = i < people ? localId[i] : 0;
+        if (i < people && y[i] != y[i])   // (no height of its own: on the ground, walking with its object)
+        {
+            float wx = (x[i] - g->x0) * S, wz = (z[i] - g->z0) * S;
+            if (!TryGetObjectEventIdByLocalIdAndMap(localId[i], gSaveBlock1Ptr->location.mapNum, gSaveBlock1Ptr->location.mapGroup, &id)
+             && gObjectEvents[id].heldMovementActive)
             {
-                const OMesh *src = &pm->mesh[k];
-                float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
-                if (src->sky)
-                    continue;
-                if (src->count > sPropMeshCap)
-                {
-                    sPropMeshCap = src->count + 256;
-                    sPropMesh.v = realloc(sPropMesh.v, sizeof(OVtx) * sPropMeshCap);
-                }
-                {
-                    OVtx *keep = sPropMesh.v;
-                    sPropMesh = *src;
-                    sPropMesh.v = keep;
-                }
-                for (j = 0; j < src->count; j++)
-                {
-                    const OVtx *v = &src->v[j];
-                    OVtx *d = &sPropMesh.v[j];
-                    u32 ch;
-                    *d = *v;
-                    // (turned about Y: 0 faces +Z, 90 +X, as Colosseum's angles)
-                    d->x = wx + v->x * c + v->z * sn;
-                    d->z = wz - v->x * sn + v->z * c;
-                    d->y = wy + v->y;
-                    for (ch = 0; ch < 3; ch++)
-                    {
-                        float q = ch == 0 ? d->x : ch == 1 ? d->y : d->z;
-                        lo[ch] = q < lo[ch] ? q : lo[ch];
-                        hi[ch] = q > hi[ch] ? q : hi[ch];
-                    }
-                }
-                for (j = 0; j < 3; j++)
-                    sPropMesh.c[j] = (lo[j] + hi[j]) / 2;
-                sPropMesh.r = sqrtf((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1])
-                                    + (hi[2] - lo[2]) * (hi[2] - lo[2])) / 2;
-                DrawMesh(&sPropMesh, pass);
+                const struct Sprite *s = &gSprites[gObjectEvents[id].spriteId];
+                wx = sView.camX + s->x + s->x2 + gSpriteCoordOffsetX;
+                wz = sView.camY + s->y + s->y2 + gSpriteCoordOffsetY - s->centerToCornerVecY - 8;
+                x[i] = wx / S + g->x0, z[i] = wz / S + g->z0;
             }
+            y[i] = GroundAt(wx, wz, sView.ty) / S;
+        }
+        // (turned about Y: 0 faces +Z, 90 +X, as Colosseum's angles)
+        b[0] = c, b[1] = 0.0f, b[2] = sn, b[3] = x[i];
+        b[4] = 0.0f, b[5] = 1.0f, b[6] = 0.0f, b[7] = y[i];
+        b[8] = -sn, b[9] = 0.0f, b[10] = c, b[11] = z[i];
+        if (sProp[i].localId && RiderOn(sProp[i].localId, on))
+        {
+            Mtx34 at;
+            MtxMul(at, on, b);
+            memcpy(b, at, sizeof(at));
+        }
+        if (i < people && (k = O3D_ModelThing(model[i])) != 0)
+        {
+            memcpy(sMover[k & 0xFF].base, b, sizeof(Mtx34));
+            sMover[k & 0xFF].placed = TRUE;
+        }
     }
 }
 
-// This frame of what moves in map G (60 a second, each animation in its own loop; a door's leaf by its door)
-static u32 sAnimTick;
+static void DrawProps(const OMap *g)
+{
+    u32 i, k;
+    for (i = 0; i < sProps; i++)
+    {
+        const OMap *pm;
+        if (sProp[i].localId && (k = O3D_ModelThing(sProp[i].model)) != 0)
+            pm = sMover[k & 0xFF].m.obj[0].hidden ? NULL : &sMover[k & 0xFF].m;   // (one that moves)
+        else
+            pm = PropModel(sProp[i].model);
+        if (pm)
+            DrawModelAt(g, pm, sProp[i].base);
+    }
+}
+
+// This frame of what moves in map G (each animation in its own loop; a door's leaf by its door). Colosseum's
+// animations go on 0.5 of a frame a picture, 30 frames a second (GSmodelSetAnimRate(0.5): floorOpenObject, cameras,
+// doors); its sliding textures too, but 0.35 in these rooms (floor.c floorOpenObject's list)
+static u32 sAnimTick, sTexTick, sTexThousandth;
+
+static void TexTick(void)
+{
+    static const u8 sSlow[] = {3, 0xB, 0xC, 0xD, 0xE, 0x15, 0x24, 0x25, 0x26, 0x72, 0x75, 0x7B, 0xCA, 0xD0, 0xDE};
+    u16 room = 0;
+    u32 i, rate = 500;
+    if (!sSceneOn && O3D_RoomFile(&room))
+        for (i = 0; i < ARRAY_COUNT(sSlow); i++)
+            if (sSlow[i] == room)
+                rate = 350;
+    sTexThousandth += rate;
+    sTexTick += sTexThousandth / 1000;
+    sTexThousandth %= 1000;
+}
 
 static void Animate(OMap *g)
 {
@@ -1682,7 +1843,7 @@ static void Animate(OMap *g)
             a = me->anim + (at < me->animCount ? at : me->animCount - 1) * 12;
         }
         else
-        a = me->anim + (u64)(sAnimTick % me->animPeriod) * me->animCount / me->animPeriod * (me->animKind == 1 ? 2 : 12);
+            a = me->anim + (u64)((me->animKind == 1 ? sTexTick : sAnimTick / 2) % me->animPeriod) * me->animCount / me->animPeriod * (me->animKind == 1 ? 2 : 12);
         if (me->animKind == 1)
         {
             me->du = a[0] * me->su;
@@ -1716,10 +1877,13 @@ static void Render(void)
     if (g == NULL)
         return;
     sAnimTick++;
+    TexTick();
     {
         u32 d;
         for (d = 0; d < 256; d++)
         {
+            if (sAnimTick & 1)   // (30 frames a second)
+                break;
             if (sDoorOpen[d] && sDoorPos[d] < sDoorLen[d])
                 sDoorPos[d]++;
             else if (!sDoorOpen[d] && sDoorPos[d])
@@ -1742,10 +1906,10 @@ static void Render(void)
             if (!g->mesh[i].sky)
                 DrawMesh(&g->mesh[i], pass);
     if (g == sCur)
-    {
         DrawProps(g);   // (the room's props: not in a scene room of the opening's)
-        OutlineProps();
-    }
+    DrawThings(g);
+    OutlineProps();
+    DrawEffects(g);
 }
 
 // ------------------------------------------------------------------------------------------------ the picture
@@ -1913,8 +2077,12 @@ void O3D_Update(void)
     gMpO3dLine = sView.active ? O3dLine : NULL;
     gMpO3dBgReplaced = O3dBgReplaced;
     gMpO3dOamHidden = sView.active && !getenv("MOEMON_O3D_NOHIDE") ? OamHidden : NULL;
+    if (sView.active)
+        sCur = &sPack.map[map];   // (a new room's scripts ask for its pieces at once)
     Orre_Vm_Frame();   // (Colosseum's scripts: src/orre/orre_vm.c; they stop off ORRE)
     O3D_CamTick();     // (a shot of Colosseum's playing: o3d_cam.c)
+    if (sView.active)
+        StepThings();  // (what the scripts and scenes move: o3d_cast.inc.c)
     SceneFacing();     // (people's sides as a scene's camera sees them)
     if (!sView.active)
     {
@@ -1938,6 +2106,7 @@ void O3D_Update(void)
     sCur = &sPack.map[map];
     sView.frame++;
     FindCamera();
+    PlaceProps(sCur);
     SetupView();
 }
 
