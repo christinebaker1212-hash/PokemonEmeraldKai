@@ -74,6 +74,8 @@ void Orre_StartBattle(void);                   // (special) battle VAR_0x8004, i
 void Orre_BattleResultToVar(void);             // (special) VAR_RESULT = the last battle's result
 
 // Colosseum's scripts (src/orre/orre_vm.c): its GS VM running the rooms' own script banks
+void Orre_Vm_Step(void);           // a step taken (field_control_avatar.c)
+void Orre_Vm_PlayFlute(u32 script);   // the TIME FLUTE from the BAG at the RELIC STONE (item_use.c)
 void Orre_Vm_Frame(void);          // every overworld frame (O3D_Update)
 void Orre_Vm_RoomEntered(void);
 void Orre_Vm_Stop(void);
@@ -93,9 +95,11 @@ void Orre_Npc_FacePoint(u32 group, u32 index, float x, float z);   // peopleTurn
 void Orre_Npc_SetSpeed(u32 group, u32 index, float speed);           // peopleSetWalkSpeed
 u32 Orre_Npc_Props(const char **model, float *x, float *z, float *angle, u32 max);   // the props shown (o3d.c)
 void Orre_Npc_MoveTo(u32 group, u32 index, float x, float z);
+void Orre_Npc_GoHome(u32 index);
 void Orre_Npc_MoveToOther(u32 group, u32 index, u32 tgroup, u32 tindex);
 bool8 Orre_Npc_Done(u32 group, u32 index);
 u16 Orre_Npc_Name(u32 index);
+u32 Orre_Use_Script(void);                         // where an item can be used in front of the player: its script
 const u8 *Orre_Check_InFront(void);                // (field_control_avatar.c) a check spot in front of the player
 u32 Orre_Check_Script(u32 row, u32 *args);
 bool8 Orre_Vm_Running(void);
@@ -125,6 +129,33 @@ u32 Orre_Npc_TalkScriptId(u32 index);
 u16 Orre_VmHolding(void);          // (specialvar) a scene still holds the player
 void Orre_VmBattleDone(void);      // (orre_battle.c) its battle is over
 bool8 Orre_Vm_Debug(u16 bank, u16 func, const u32 *args);
+
+// The treasures (src/orre/orre_treasure.c)
+void Orre_Treasure_RoomEntered(u16 room);
+void Orre_Treasure_Clear(void);
+void Orre_Treasure_Frame(void);
+const u8 *Orre_Treasure_InFront(void);
+u32 Orre_Treasure_Take(u32 index, u32 *item, u32 *count, bool8 *chest);
+void Orre_Treasure_SetDisp(u32 row, bool8 on);     // floorEventSetTresureDisp
+u32 Orre_Treasure_Props(const char **model, float *x, float *y, float *z, float *angle, u32 max);
+const u8 *Orre_Vm_Data(u32 *size);                 // common_rel's .data
+
+// ORRE's own items (src/orre/orre_items.c), by Colosseum's item numbers
+#define ORRE_KEY_ITEM_FIRST 349   // Colosseum's own items (its keys...): a flag each
+#define ORRE_KEY_ITEM_FLAG(item) (ORRE_KAI_FLAG_FIRST + 0x10 + ((item) - ORRE_KEY_ITEM_FIRST))
+u16 Orre_KaiItem(u32 colo);
+u16 Orre_ColoItem(u16 item);
+bool8 Orre_HasItem(u32 colo);
+bool8 Orre_AddItem(u32 colo, s32 count);
+void Orre_Items_Sync(void);
+u32 Orre_FileText(u32 colo);
+u32 Orre_FileAsk(u32 colo);
+u32 Orre_Coupons(void);
+u32 Orre_CouponsTotal(void);
+u32 Orre_AddCoupons(s32 delta);
+// (orre_vm.c) items used where the player faces: whether item COLO works there; the script it runs once they can move
+u32 Orre_Vm_UseHere(u32 colo);
+void Orre_Vm_AutoEvent(u32 script, u32 item, u32 value);
 
 void Orre_Npc_PartnerFollow(bool8 on);   // src/orre/orre_npcs.c: RUI behind the player (character 101)
 #endif

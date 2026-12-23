@@ -5327,4 +5327,5 @@ const struct Item gItems[] =
         .secondaryId = MACH_BIKE,
     },
 #include "items_unova.h"   // Moemon Kai: UNOVA's new items (tools/unova/gen_new_items.py)
+#include "items_orre.h"   // Moemon Kai: ORRE's own items (tools/orre/gen_items.py)
 };

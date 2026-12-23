@@ -5,6 +5,7 @@
 #include "tcg/integration.h"
 #include "mp.h"
 #include "orre_shadow.h"
+#include "orre.h"
 #include "item_use.h"
 #include "constants/coins.h"
 #include "battle.h"
@@ -1096,6 +1097,57 @@ void ItemUseOutOfBattle_RareCandy(u8 taskId)
 {
     gItemUseCB = ItemUseCB_RareCandy;
     SetUpItemUseCallback(taskId);
+}
+
+// Moemon Kai: ORRE's own items (src/orre/orre_items.c). A SCENT (Colosseum's COLOGNE MASSAGE): a POKeMON of the party
+void ItemUseOutOfBattle_OrreScent(u8 taskId)
+{
+    gItemUseCB = ItemUseCB_OrreScent;
+    SetUpItemUseCallback(taskId);
+}
+
+static u32 sOrreFluteScript;
+
+static void ItemUseOnFieldCB_OrreKey(u8 taskId)
+{
+    DestroyTask(taskId);
+    ScriptUnfreezeObjectEvents();
+    UnlockPlayerFieldControls();
+    if (sOrreFluteScript)
+        Orre_Vm_PlayFlute(sOrreFluteScript);
+}
+
+// ... a key, a disk, the TIME FLUTE: it works where the player faces, as the slot itself offers it (orre_vm.c); an EIN
+// FILE is read; "This item can't be used now."
+void ItemUseOutOfBattle_OrreKey(u8 taskId)
+{
+    u32 colo = Orre_ColoItem(gSpecialVar_ItemId), script;
+    sOrreFluteScript = 0;
+    if (Orre_FileText(colo) || (script = Orre_Vm_UseHere(colo)) == 0)
+    {
+        const u8 *text = Orre_Text(Orre_FileText(colo) ? Orre_FileText(colo) : gSpecialVar_ItemId == ITEM_COLOGNE_CASE ? 16993 : 17002);
+        if (gTasks[taskId].tUsingRegisteredKeyItem)
+            DisplayCannotUseItemMessage(taskId, TRUE, text);
+        else
+        {
+            StringExpandPlaceholders(gStringVar4, text);
+            DisplayItemMessage(taskId, FONT_NORMAL, gStringVar4, CloseItemMessage);
+        }
+        return;
+    }
+    if (gSpecialVar_ItemId == ITEM_TIME_FLUTE)
+        sOrreFluteScript = script;   // (for which POKeMON: orre_seq.inc.c SeqFlute)
+    else
+        Orre_Vm_AutoEvent(script, colo, 0);
+    sItemUseOnFieldCB = ItemUseOnFieldCB_OrreKey;
+    if (gTasks[taskId].tUsingRegisteredKeyItem)
+        sItemUseOnFieldCB(taskId);
+    else
+    {
+        gFieldCallback = FieldCB_UseItemOnField;
+        gBagMenu->newScreenCallback = CB2_ReturnToField;
+        Task_FadeAndCloseBagMenu(taskId);
+    }
 }
 
 void ItemUseOutOfBattle_TMHM(u8 taskId)

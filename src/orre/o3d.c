@@ -67,6 +67,7 @@ typedef struct
     s16 tex;
     u8 rs, rt, fs, ft, alpha, pid;
     u8 sky;        // the map's sky: drawn only while a shot of Colosseum's plays (the field camera looks down)
+    u8 glow;       // a sparkle's (Colosseum's kirari): its light added over the picture
     u8 solid;      // a prop's model (DrawProps): texels drawn whole or not at all, and outlined (sPropMask)
     u32 count;     // vertices (3 a triangle)
     OVtx *v;
@@ -1403,6 +1404,17 @@ static void DrawTriangle(const SVtx *a, const SVtx *b, const SVtx *c, const OMes
                 for (ch = 0; ch < 3; ch++)
                     out[ch] = col[ch];
             }
+            if (g->glow)
+            {
+                u16 old = sColor[y][x], pxl = 0;
+                for (ch = 0; ch < 3; ch++)
+                {
+                    s32 iv = (s32)(((old >> (5 * ch)) & 31) + out[ch] * al * g->alpha / 31.0f + 0.5f);
+                    pxl |= (iv < 0 ? 0 : iv > 31 ? 31 : iv) << (5 * ch);
+                }
+                sColor[y][x] = pxl;
+                continue;
+            }
             al *= g->alpha / 31.0f;
             if (g->solid)
                 al = 1.0f;
@@ -1525,8 +1537,8 @@ static void DrawMesh(const OMesh *g, int pass)
 
 // ---- the props: the rooms' people with no ORRE person, drawn as Colosseum's own model (tools/orre/build_pack.py packs
 // each as "*<model>", posed, about its feet) where its person stands on the ground, turned as it's turned
-#define PROP_MODELS 32
-#define PROPS_SHOWN 24
+#define PROP_MODELS 64
+#define PROPS_SHOWN 48
 static struct { char name[24]; OMap m; } sPropModel[PROP_MODELS];
 static OMesh sPropMesh;
 static u32 sPropMeshCap;
@@ -1546,7 +1558,12 @@ static const OMap *PropModel(const char *model)
                 // (a character's materials are marked see-through for their edges: whole, as the game draws them)
                 u32 k;
                 for (k = 0; k < sPropModel[i].m.nmesh; k++)
-                    sPropModel[i].m.mesh[k].alpha = 31, sPropModel[i].m.mesh[k].solid = TRUE;
+                {
+                    if (strncmp(model, "kirari", 6) == 0)
+                        sPropModel[i].m.mesh[k].glow = TRUE, sPropModel[i].m.mesh[k].alpha = 30;   // (drawn with the see-through ones)
+                    else
+                        sPropModel[i].m.mesh[k].alpha = 31, sPropModel[i].m.mesh[k].solid = TRUE;
+                }
             }
         }
         if (strcmp(sPropModel[i].name, model) == 0)
@@ -1590,8 +1607,9 @@ static void OutlineProps(void)
 static void DrawProps(const OMap *g)
 {
     const char *model[PROPS_SHOWN];
-    float x[PROPS_SHOWN], z[PROPS_SHOWN], angle[PROPS_SHOWN];
-    u32 n = Orre_Npc_Props(model, x, z, angle, PROPS_SHOWN), i, k, j, pass;
+    float x[PROPS_SHOWN], y[PROPS_SHOWN], z[PROPS_SHOWN], angle[PROPS_SHOWN];
+    u32 people = Orre_Npc_Props(model, x, z, angle, PROPS_SHOWN), i, k, j, pass;
+    u32 n = people + Orre_Treasure_Props(model + people, x + people, y + people, z + people, angle + people, PROPS_SHOWN - people);
     float S = 16.0f / g->tile;
     for (i = 0; i < n; i++)
     {
@@ -1600,7 +1618,7 @@ static void DrawProps(const OMap *g)
         float wx = (x[i] - g->x0) * S, wz = (z[i] - g->z0) * S, wy;
         if (pm == NULL)
             continue;
-        wy = GroundAt(wx, wz, sView.ty);
+        wy = i < people ? GroundAt(wx, wz, sView.ty) : y[i] * S;   // (a treasure's own height: a shelf, a table)
         for (pass = 0; pass < 2; pass++)
             for (k = 0; k < pm->nmesh; k++)
             {

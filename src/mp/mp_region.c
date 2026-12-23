@@ -277,6 +277,7 @@ void MP_Region_NewGame(void)
     memset(sVars, 0, sizeof(sVars));
     FlagSet(FLAG_KAI_GONE);   // (always: Quetzal's things taken out wear it)
     MP_Route5Daycare_Clear();
+    MP_OrreDaycare_Clear();
     memset(&gRegionState, 0, sizeof(gRegionState));
     sAwayValid = 0;
     sGlobalValid = FALSE;
@@ -597,6 +598,15 @@ void MP_Region_WriteSidecar(void)
             AwFile_Write(dc, size, 1, f);
         }
         {
+            // ORRE's DAY-CARE, AGATE VILLAGE's (daycare.c)
+            u32 size;
+            const void *dc = MP_OrreDaycare_Data(&size);
+            c[0] = CHUNK('O', 'R', 'D', 'C');
+            c[1] = size;
+            AwFile_Write(c, sizeof(c), 1, f);
+            AwFile_Write(dc, size, 1, f);
+        }
+        {
             // JUBILIFE TV's rankings (src/sinnoh/s3d_rankings.c)
             u32 size;
             const void *Sinnoh_RankingsData(u32 *size);
@@ -747,6 +757,7 @@ static bool8 LoadFrom(const char *path)
     MP_RegionItems_Reset();       // (... from before 1.183.0: its BAG sorted out once)
     memset(&gRegionState, 0, sizeof(gRegionState));
     MP_Route5Daycare_Clear();
+    MP_OrreDaycare_Clear();
     sSaveFormat = 1;   // a side file without the format: 1.60.0
     sAwayValid = 0;
     sGlobalValid = FALSE;
@@ -820,6 +831,13 @@ static bool8 LoadFrom(const char *path)
                 void *dc = MP_Route5Daycare_Data(&size);
                 if (c[1] == size && fread(dc, size, 1, f) != 1)
                     MP_Route5Daycare_Clear();
+            }
+            else if (c[0] == CHUNK('O', 'R', 'D', 'C'))
+            {
+                u32 size;
+                void *dc = MP_OrreDaycare_Data(&size);
+                if (c[1] == size && fread(dc, size, 1, f) != 1)
+                    MP_OrreDaycare_Clear();
             }
             else if (c[0] == CHUNK('T', 'O', 'W', 'R') && c[1] <= 1024)
             {
@@ -1266,6 +1284,10 @@ void MP_Region_GiveDevices(void)
     // JOHTO once that scene is behind it (VAR_QZ_0x5003 2+)
     if (MP_Region_Current() == REGION_JOHTO && VarGet(0x5003) >= 2 && !CheckBagHasItem(ITEM_POKEGEAR, 1))
         AddBagItem(ITEM_POKEGEAR, 1);
+    {
+        void Orre_Items_Sync(void);
+        Orre_Items_Sync();   // (ORRE's own story items, in the BAG only there: src/orre/orre_items.c)
+    }
     MP_RegionItems_Update();   // (key items: each region's own; a beaten region's postgame, all: mp_regionitems.c)
     MP_ExpCurve_MapLoaded();   // (the EXP CURVE's ANALYZE of the new map, the region's frontier: mp_expcurve.c)
     {

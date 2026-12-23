@@ -34,6 +34,13 @@ The open points, answered (2026-11-08):
 - "Each item should be uniquely keyed so it's possible to internally tell if an item is Good Rod (HOENN), or Good Rod
   (KANTO), and if the player has Good Rod (HOENN) in Kanto WITHOUT beating the E4, it auto goes to the Global PC."
 
+## ORRE's story items (their own rule)
+
+ORRE has no LEAGUE and is a trip away from wherever the player lives, so its story items (891-920: keys, disks, the
+TIME FLUTE, EIN's FILES, the COLOGNE CASE) are never in the GLOBAL PC: ORRE's story flags hold which ones the player
+has, and the BAG shows them in ORRE only (src/orre/orre_items.c Orre_Items_Sync, every map load). SCENTS are ordinary
+items.
+
 ## How it works (1.199.2)
 
 - **Keyed copies**: every key item copy belongs to the region it was earned in. The GLOBAL PC's key items are kept

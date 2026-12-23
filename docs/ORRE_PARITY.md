@@ -110,6 +110,23 @@ What follows from it, for every later check:
 - tools/orre/grid_check.py compares the tiles with the fine flood, so it shares the flood's mistakes: it could not
   have caught this. A check of the flood itself against Colosseum's floor is still wanted.
 
+## What lives outside the scripts (2026-12-23)
+
+The command audit read the rooms' scripts only, and missed what Colosseum keeps in its engine's tables:
+
+- **Treasures** (common_rel .data 1163180: 62 rows): the chests, sparkles and EIN's FILES. Story items lie in them
+  (the JAIL KEY, the ELEVATOR KEY, the MACHINE PART, the DATA ROM...), so the story could not be finished without
+  them. src/orre/orre_treasure.c, the give sequence in src/orre/orre_seq.inc.c. Each one was checked against its map's
+  grid: a walkable tile beside every one, and no chest closes off part of a room.
+- **Key slots** (floor events of kind 4 and native 208): the locked doors and machines an item opens. They queue the
+  items that work (native 17); the player picks one of theirs, at the slot or from the BAG in front of it
+  (orre_vm.c UsesHere, item_use.c ItemUseOutOfBattle_OrreKey), and its script runs (AutoEvent).
+- **Colosseum's own items** are Kai items 891-920 (tools/orre/gen_items.py; src/orre/orre_items.c).
+- **The engine's sequences** (84-87): the NAME RATER, the DAY-CARE, the MOVE DELETER, TAILLOW's BERRIES
+  (orre_seq.inc.c, from the decomp's etctool.c), and MT. BATTLE's COUPON EXCHANGE (src/shop.c MP_Shop_Coupons).
+
+These were built from the disc and the decomp and compiled; no ORRE run was made of them (the user tests ORRE).
+
 ## Script commands the game doesn't run yet
 
 Used by room scripts and not converted (the rest are run or deliberately quiet: sounds' details, model
@@ -117,13 +134,8 @@ animations, lights, the P★DA):
 
 | Native | Where | What it is | Plan |
 |---|---|---|---|
-| 84, 85 sequenceJump | M3_houseD_1F (AGATE) | the day care | Kai's day care behind it |
-| 86 sequenceJump | D2_pc_1F (MT. BATTLE) | a move tutor | Kai's move tutor screen |
-| 87 | M3_out (AGATE) | unknown sequence | read the decomp |
 | 241 preReliveDisplayHokoraParticle | M3_shrine_1F | the RELIC STONE's particles before a purification | an effect |
-| 34 heroMoveAddAutoEvent | D4_out_2 | an automatic walk | to do |
-| 203 floorEventChangeTresure (24 uses) | D1_labo_B1, D1_labo_B3 | a treasure box's state | to do with the labs |
-| 204-208 DNA samples | the labs, PYRITE, REALGAM | the e-Reader's DNA samples (Japan's game) | closed: not in the English game |
+| 203-207 DNA samples | the labs, PYRITE, REALGAM | the e-Reader's DNA samples (Japan's game) | closed: not in the English game |
 | 200, 201, 202, 207, 212, 213, 215, 220 | M1_carde_1, D1_labo_B1 | the e-Reader room, the GBA link | closed: the hardware's |
 | 128, 198, 235 | M1_pc_B1 | trading / battling over the GBA link, its save menu | closed: Kai's own co-op |
 | 16, 20, 21, 23, 24, 26, 27, 240 | menu scripts | Colosseum's own menus | Kai's menus |

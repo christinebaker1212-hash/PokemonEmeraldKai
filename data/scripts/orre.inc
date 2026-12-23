@@ -26,6 +26,9 @@ Orre_EventScript_VmHoldLoop::
 	goto_if_eq VAR_RESULT, 4, Orre_EventScript_VmChoice
 	goto_if_eq VAR_RESULT, 5, Orre_EventScript_VmRelic
 	goto_if_eq VAR_RESULT, 6, Orre_EventScript_VmName
+	goto_if_eq VAR_RESULT, 7, Orre_EventScript_VmParty
+	goto_if_eq VAR_RESULT, 8, Orre_EventScript_VmForget
+	goto_if_eq VAR_RESULT, 9, Orre_EventScript_VmRename
 	specialvar VAR_RESULT, Orre_VmHolding   @ (still held: back from a battle the scene started)
 	goto_if_eq VAR_RESULT, TRUE, Orre_EventScript_VmHoldLoop
 	releaseall
@@ -46,6 +49,31 @@ Orre_EventScript_VmRelic:
 Orre_EventScript_VmName:
 	special Orre_VmName
 	waitstate
+	goto Orre_EventScript_VmHoldLoop
+
+@ The NAME RATER, the DAY-CARE, the MOVE DELETER (src/orre/orre_seq.inc.c): the party (VAR_0x8004), a move
+@ (VAR_0x8005), a nickname on Kai's screens
+Orre_EventScript_VmParty:
+	special ChoosePartyMon
+	waitstate
+	goto Orre_EventScript_VmHoldLoop
+
+Orre_EventScript_VmForget:
+	fadescreen FADE_TO_BLACK
+	special MoveDeleterChooseMoveToForget
+	waitstate
+	goto Orre_EventScript_VmHoldLoop
+
+Orre_EventScript_VmRename:
+	fadescreen FADE_TO_BLACK
+	special ChangePokemonNickname
+	waitstate
+	goto Orre_EventScript_VmHoldLoop
+
+@ A treasure (src/orre/orre_treasure.c Orre_Treasure_InFront, VAR_0x8004): what it holds
+Orre_EventScript_Treasure::
+	lockall
+	special Orre_VmTreasure
 	goto Orre_EventScript_VmHoldLoop
 
 @ floorLink: the warp (the room's scripts stop; the next room's start)

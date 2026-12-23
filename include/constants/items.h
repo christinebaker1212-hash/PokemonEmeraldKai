@@ -881,7 +881,8 @@
 // end of UNOVA's new items
 // Moemon Kai: TM140 on (Black's TMs whose moves aren't TMs here: tools/moemon_tms/gen_tm4.py), items 866 on
 #include "constants/tms_hms_tm4.h"
-#define ITEMS_COUNT (LAST_TM4_ITEM + 1)
+#include "constants/items_orre.h"   // Moemon Kai: ORRE's own items (tools/orre/gen_items.py), after the TMs
+#define ITEMS_COUNT (LAST_ORRE_ITEM + 1)
 // end of Gen 5-9 items
 #define FIRST_PLATINUM_KEY_ITEM ITEM_GALACTIC_KEY
 #define LAST_PLATINUM_ITEM ITEM_GOOEY_MULCH

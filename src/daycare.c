@@ -1,5 +1,6 @@
 #include "global.h"
 #include "mp_region.h"
+#include "orre_shadow.h"   // Moemon Kai: ORRE's DAY-CARE
 #include "constants/kai_regions.h"
 #include "mp.h"
 #include "mp_life.h"   // Moemon Co-op
@@ -379,6 +380,59 @@ u8 GetNumLevelsGainedForRoute5DaycareMon(void)
 u16 TakePokemonFromRoute5Daycare(void)
 {
     return TakeSelectedPokemonFromDaycare(&sRoute5DayCareMon);
+}
+
+// Moemon Kai: ORRE's DAY-CARE, AGATE VILLAGE's (Colosseum's, one POKeMON: src/orre/orre_seq.inc.c SeqDaycare), kept as
+// ROUTE 5's in "<save>.region" (chunk ORDC). A Shadow POKeMON earns no EXP there: its heart opens (orre_shadow.c
+// Orre_Shadow_Step, source 3), and its price counts how far
+static struct { struct DaycareMon dm; s32 dp; } sOrreDayCare;
+
+void *MP_OrreDaycare_Data(u32 *size)
+{
+    *size = sizeof(sOrreDayCare);
+    return &sOrreDayCare;
+}
+
+void MP_OrreDaycare_Clear(void)
+{
+    memset(&sOrreDayCare, 0, sizeof(sOrreDayCare));
+}
+
+bool8 MP_OrreDaycare_Has(struct BoxPokemon **mon)
+{
+    *mon = &sOrreDayCare.dm.mon;
+    return GetBoxMonData(*mon, MON_DATA_SPECIES) != SPECIES_NONE;
+}
+
+void MP_OrreDaycare_Put(struct Pokemon *mon)
+{
+    s32 dp = Orre_Shadow_Dp(mon);
+    StorePokemonInDaycare(mon, &sOrreDayCare.dm);
+    sOrreDayCare.dp = dp;
+}
+
+u8 MP_OrreDaycare_Levels(void)
+{
+    return GetNumLevelsGainedFromSteps(&sOrreDayCare.dm);
+}
+
+// 100, 100 a level, and for a Shadow POKeMON 100 for each DP its heart opened, and 100
+u32 MP_OrreDaycare_Price(void)
+{
+    u32 price = 100 + 100 * MP_OrreDaycare_Levels();
+    struct Pokemon mon;
+    s32 now;
+    BoxMonToMon(&sOrreDayCare.dm.mon, &mon);
+    now = Orre_Shadow_Dp(&mon);
+    if (sOrreDayCare.dp > 0 && now >= 0 && (sOrreDayCare.dp - now) / 100 > 0)
+        price += 100 * ((sOrreDayCare.dp - now) / 100) + 100;
+    return price;
+}
+
+void MP_OrreDaycare_Take(void)
+{
+    TakeSelectedPokemonFromDaycare(&sOrreDayCare.dm);
+    sOrreDayCare.dp = 0;
 }
 
 // Moemon Kai: JOHTO's DAY-CARE, Crystal's (pokecrystal engine/events/daycare.asm, audit case 47): the MAN and the
@@ -1153,6 +1207,8 @@ bool8 ShouldEggHatch(void)
 {
     if (GetBoxMonData(&sRoute5DayCareMon.mon, MON_DATA_SANITY_HAS_SPECIES))
         sRoute5DayCareMon.steps++;   // (Moemon Kai: KANTO's ROUTE 5 DAY-CARE, as FireRed's)
+    if (GetBoxMonData(&sOrreDayCare.dm.mon, MON_DATA_SANITY_HAS_SPECIES) && !Orre_Shadow_IsBox(&sOrreDayCare.dm.mon))
+        sOrreDayCare.dm.steps++;   // (Moemon Kai: ORRE's)
     return TryProduceOrHatchEgg(&gSaveBlock1Ptr->daycare);
 }
 

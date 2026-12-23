@@ -551,8 +551,8 @@ The older notes per part:
   hold script's screen 5); 242 the party's Shadow Pokémon whose heart is open. MT. BATTLE's rest stops: 229 leaving
   the course (back to its reception, room 75); 223 save and quit, 236 / 239 POKé COUPONS: quiet (Kai saves any time;
   the coupon counters aren't open yet). Quiet too: 225 (the party noted for a challenge), 246 (the save's continue
-  point). Left: the day care (84 / 85), a move tutor (86), 87, the e-Reader's DNA samples (203-208, Japan's), the GBA
-  link (200-220), the P★DA and pocket menus (Kai's own).
+  point). Built 2026-12-23: 84-87, 17 / 208 / 34, the treasures, POKé COUPONS (ORRE_PARITY "What lives outside the
+  scripts"). Closed: the e-Reader's DNA samples (203-207, Japan's), the GBA link (200-220), the P★DA and pocket menus (Kai's own).
 - **Props**: a room's "people" without a character model (RUI's sack in PHENAC, the hunters' truck, POKéMON with no
   sprite yet) are placed unseen (an invisible object), so they block and can be examined: PHENAC's story needs the
   sack examined (its talk script, function 33, arms the main loop's scene).

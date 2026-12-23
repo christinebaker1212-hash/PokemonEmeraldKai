@@ -558,6 +558,14 @@ void Orre_Npc_MoveTo(u32 group, u32 index, float x, float z)
         WalkTo(group, index, tx, ty, FALSE);
 }
 
+// ... back to where the room has it stand
+void Orre_Npc_GoHome(u32 index)
+{
+    struct Npc *n = Of(index);
+    if (n)
+        Orre_Npc_MoveTo(1, index, n->p->x, n->p->z);
+}
+
 void Orre_Npc_MoveToOther(u32 group, u32 index, u32 tgroup, u32 tindex)
 {
     s16 tx, ty;
@@ -658,7 +666,7 @@ u32 Orre_Npc_TalkScriptId(u32 index)
 #define CHECK_SLACK 4.0f   // (half a tile: a spot's box is often a flat face on a counter or a wall)
 
 // The check spot in front of someone on tile X, Y facing DIR: its row + 1, 0 none
-static u32 CheckSpotFrom(s16 x, s16 y, u8 dir)
+static u32 SpotFrom(const struct OrreRoomCheck *spots, u32 count, s16 x, s16 y, u8 dir)
 {
     float cx, cz;
     u32 i;
@@ -666,14 +674,28 @@ static u32 CheckSpotFrom(s16 x, s16 y, u8 dir)
         return 0;
     cx += dir == DIR_EAST ? CHECK_REACH : dir == DIR_WEST ? -CHECK_REACH : 0;
     cz += dir == DIR_SOUTH ? CHECK_REACH : dir == DIR_NORTH ? -CHECK_REACH : 0;
-    for (i = 0; i < ORRE_ROOM_CHECK_COUNT; i++)
+    for (i = 0; i < count; i++)
     {
-        const struct OrreRoomCheck *c = &sOrreRoomChecks[i];
+        const struct OrreRoomCheck *c = &spots[i];
         if (c->room == sRoom && cx >= c->x0 - CHECK_SLACK && cx <= c->x1 + CHECK_SLACK && cz >= c->z0 - CHECK_SLACK
          && cz <= c->z1 + CHECK_SLACK)
             return i + 1;
     }
     return 0;
+}
+
+static u32 CheckSpotFrom(s16 x, s16 y, u8 dir)
+{
+    return SpotFrom(sOrreRoomChecks, ORRE_ROOM_CHECK_COUNT, x, y, dir);
+}
+
+// The script an item used where the player faces runs (Colosseum's floor events of kind 4: the key slots), 0 none
+u32 Orre_Use_Script(void)
+{
+    struct ObjectEvent *p = &gObjectEvents[gPlayerAvatar.objectEventId];
+    u32 row = SpotFrom(sOrreRoomUses, ORRE_ROOM_USE_COUNT, p->currentCoords.x - MAP_OFFSET, p->currentCoords.y - MAP_OFFSET,
+                       p->facingDirection);
+    return row ? sOrreRoomUses[row - 1].script : 0;
 }
 
 static u32 CheckSpotInFront(void)
@@ -700,8 +722,11 @@ const u8 *Orre_Check_InFront(void)
 {
     struct ObjectEvent *p = &gObjectEvents[gPlayerAvatar.objectEventId];
     u32 i;
+    const u8 *treasure;
     if (!Orre_Vm_Running())
         return NULL;
+    if ((treasure = Orre_Treasure_InFront()) != NULL)
+        return treasure;
     if ((i = CheckSpotInFront()) != 0)
     {
         gSpecialVar_0x8004 = i - 1;

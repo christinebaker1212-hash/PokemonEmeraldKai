@@ -139,6 +139,30 @@ static const struct OrreRoomCheck sOrreRoomChecks[ORRE_ROOM_CHECK_COUNT] = {
     {142, 1, 0x0596000D, {142, 2, 0, 0}, 34.00f, -24.26f, 40.80f, -22.22f},   // M2_enter_1F_2
 };
 
+// Where an item can be used: floor events of kind 4 (the key slots), on the check spots' own triangles
+#define ORRE_ROOM_USE_COUNT 18
+
+static const struct OrreRoomCheck sOrreRoomUses[ORRE_ROOM_USE_COUNT] = {
+    {16, 5, 0x01000019, {0, 0, 0, 0}, 70.86f, -16.78f, 85.07f, -16.78f},   // M2_police_1F
+    {16, 6, 0x0100001A, {0, 0, 0, 0}, 114.60f, -11.74f, 124.63f, -1.74f},   // M2_police_1F
+    {16, 7, 0x0100001B, {0, 0, 0, 0}, 131.16f, 24.09f, 131.16f, 39.17f},   // M2_police_1F
+    {23, 0, 0x0100000D, {0, 0, 0, 0}, 6.03f, -88.57f, 18.75f, -88.23f},   // M2_windmill_1F
+    {23, 1, 0x0100000D, {0, 0, 0, 0}, -0.85f, -88.57f, 6.03f, -77.29f},   // M2_windmill_1F
+    {25, 10, 0x0100000D, {0, 0, 0, 0}, 141.89f, -13.56f, 153.22f, -13.56f},   // M2_building_1F
+    {39, 1, 0x0100000B, {0, 0, 0, 0}, -8.22f, -8.22f, 8.22f, 8.22f},   // M3_shrine_1F
+    {47, 0, 0x01000021, {0, 0, 0, 0}, -51.25f, -106.91f, -43.07f, -106.91f},   // M4_out
+    {61, 5, 0x01000009, {0, 0, 0, 0}, 74.00f, -6.00f, 74.00f, 6.00f},   // M4_train_1F
+    {61, 4, 0x01000008, {0, 0, 0, 0}, -74.00f, -6.00f, -74.00f, 6.00f},   // M4_train_1F
+    {65, 0, 0x01000006, {0, 0, 0, 0}, -79.11f, 172.02f, -70.79f, 172.02f},   // D1_out
+    {66, 0, 0x01000008, {0, 0, 0, 0}, 11.79f, -0.48f, 18.00f, 1.75f},   // D1_labo_1F
+    {67, 12, 0x01000010, {0, 0, 0, 0}, -10.25f, -4.84f, 10.74f, -4.84f},   // D1_labo_B1
+    {67, 7, 0x01000013, {0, 0, 0, 0}, 60.47f, 117.39f, 66.73f, 117.40f},   // D1_labo_B1
+    {111, 0, 0x0100000C, {0, 0, 0, 0}, -29.33f, -23.70f, -25.89f, -19.36f},   // D4_dome_9
+    {111, 1, 0x0100000D, {0, 0, 0, 0}, -23.75f, -29.29f, -19.38f, -25.90f},   // D4_dome_9
+    {111, 3, 0x0100000E, {0, 0, 0, 0}, 19.42f, -29.27f, 23.74f, -25.88f},   // D4_dome_9
+    {111, 2, 0x0100000F, {0, 0, 0, 0}, 25.92f, -23.65f, 29.24f, -19.50f},   // D4_dome_9
+};
+
 // Touch spots: floor events of kind 2 (stepping into the trigger runs the script), but the doors' and
 // elevators' (the maps' own links); the trigger triangles' box
 

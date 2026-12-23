@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include "global.h"
+#include "orre.h"         // Moemon Kai: MT. BATTLE's COUPON EXCHANGE, SCENTS
 #include "mp_region.h"
 #include "event_data.h"
 #include "battle_gimmick.h"
@@ -486,6 +487,37 @@ void MP_Shop_SetPrices(const u16 *items, const u32 *prices)
     sMpPrices = prices;
 }
 
+// Moemon Kai: MT. BATTLE's COUPON EXCHANGE (Colosseum's: src/orre/orre_seq.inc.c SeqCoupons): the same list, its
+// prices POKe COUPONS, its words Colosseum's
+static bool8 sMpCoupons;
+
+static u32 MpShopMoney(void)
+{
+    return sMpCoupons ? Orre_Coupons() : GetMoney(&gSaveBlock1Ptr->money);
+}
+
+static const u8 *MpCouponWords(u32 msg, u16 item, u32 count)
+{
+    u8 words[max(ORRE_STR_VAR_SIZE, ITEM_NAME_LENGTH + 2)];
+    CopyItemName(item, words);
+    Orre_SetStrVar(0x2D, words);
+    ConvertIntToDecimalStringN(words, count, STR_CONV_MODE_LEFT_ALIGN, 3);
+    Orre_SetStrVar(0x2F, words);
+    return Orre_Text(msg);
+}
+
+static void MpPrintCoupons(void)
+{
+    static const u8 sText_Coupons[] = _("COUPONS");
+    u8 num[12];
+    DrawStdFrameWithCustomTileAndPalette(WIN_MONEY, FALSE, 1, 13);
+    ConvertIntToDecimalStringN(num, Orre_Coupons(), STR_CONV_MODE_LEFT_ALIGN, 7);
+    AddTextPrinterParameterized4(WIN_MONEY, FONT_NARROW, 0, 1, 0, 0, sShopBuyMenuTextColors[COLORID_NORMAL], TEXT_SKIP_DRAW, sText_Coupons);
+    AddTextPrinterParameterized4(WIN_MONEY, FONT_NARROW, GetStringRightAlignXOffset(FONT_NARROW, num, 80), 1, 0, 0,
+                                 sShopBuyMenuTextColors[COLORID_NORMAL], TEXT_SKIP_DRAW, num);
+    CopyWindowToVram(WIN_MONEY, COPYWIN_FULL);
+}
+
 static u32 MpShopPrice(u16 itemId)
 {
     u32 i, price = GetItemPrice(itemId);
@@ -493,6 +525,8 @@ static u32 MpShopPrice(u16 itemId)
     for (i = 0; sMpPriceItems != NULL && sMpPriceItems[i] != ITEM_NONE; i++)
         if (sMpPriceItems[i] == itemId)
             price = sMpPrices[i];
+    if (sMpCoupons)
+        return price;
     return Unova_PassPower_Apply(4, price);   // Moemon Kai: BARGAIN POWER (src/unova/u3d_entralink.c)
 }
 
@@ -536,6 +570,7 @@ static void Task_ReturnToShopMenu(u8 taskId)
     if (IsWeatherNotFadingIn() == TRUE && sMpDirect)
     {
         sMpDirect = FALSE;
+        sMpCoupons = FALSE;
         sMpPriceItems = NULL;
         UnlockPlayerFieldControls();
         DestroyTask(taskId);
@@ -719,6 +754,9 @@ static void BuyMenuPrintPriceInList(u8 windowId, u32 itemId, u8 y)
                 5);
         }
 
+        if (sMpCoupons)
+            StringCopy(gStringVar4, gStringVar1);
+        else
         StringExpandPlaceholders(gStringVar4, gText_PokedollarVar1);
         x = GetStringRightAlignXOffset(FONT_NARROW, gStringVar4, 120);
         AddTextPrinterParameterized4(windowId, FONT_NARROW, x, y, 0, 0, sShopBuyMenuTextColors[COLORID_ITEM_LIST], TEXT_SKIP_DRAW, gStringVar4);
@@ -849,8 +887,13 @@ static void BuyMenuDrawGraphics(void)
 {
     BuyMenuDrawMapGraphics();
     BuyMenuCopyMenuBgToBg1TilemapBuffer();
+    if (sMpCoupons)
+        MpPrintCoupons();
+    else
+    {
     AddMoneyLabelObject(19, 11);
     PrintMoneyAmountInMoneyBoxWithBorder(WIN_MONEY, 1, 13, GetMoney(&gSaveBlock1Ptr->money));
+    }
     ScheduleBgCopyTilemapToVram(0);
     ScheduleBgCopyTilemapToVram(1);
     ScheduleBgCopyTilemapToVram(2);
@@ -1108,16 +1151,22 @@ static void Task_BuyMenu(u8 taskId)
                 MP_AsciiToGame(sHaveIt, "You already have that TM.\nIt can be used again and again!", sizeof(sHaveIt) - 1);
                 BuyMenuDisplayMessage(taskId, sHaveIt, BuyMenuReturnToItemList);
             }
-            else if (!IsEnoughMoney(&gSaveBlock1Ptr->money, sShopData->totalCost))
+            else if (sMartInfo.martType == MART_TYPE_NORMAL && IS_ORRE_SCENT(itemId) && !Orre_HasItem(542))
             {
-                BuyMenuDisplayMessage(taskId, gText_YouDontHaveMoney, BuyMenuReturnToItemList);
+                BuyMenuDisplayMessage(taskId, Orre_Text(15645), BuyMenuReturnToItemList);   // (no COLOGNE CASE: Colosseum's)
+            }
+            else if (MpShopMoney() < sShopData->totalCost)
+            {
+                BuyMenuDisplayMessage(taskId, sMpCoupons ? Orre_Text(15173) : gText_YouDontHaveMoney, BuyMenuReturnToItemList);
             }
             else
             {
                 if (sMartInfo.martType == MART_TYPE_NORMAL)
                 {
                     CopyItemName(itemId, gStringVar1);
-                    if (GetItemPocket(itemId) == POCKET_TM_HM)
+                    if (sMpCoupons)
+                        BuyMenuDisplayMessage(taskId, MpCouponWords(15170, itemId, 1), Task_BuyHowManyDialogueInit);
+                    else if (GetItemPocket(itemId) == POCKET_TM_HM)
                     {
                         StringCopy(gStringVar2, gMoveNames[ItemIdToBattleMoveId(itemId)]);
                         BuyMenuDisplayMessage(taskId, gText_Var1CertainlyHowMany2, Task_BuyHowManyDialogueInit);
@@ -1162,12 +1211,14 @@ static void Task_BuyHowManyDialogueInit(u8 taskId)
     ScheduleBgCopyTilemapToVram(0);
 
     // Moemon Kai: an item sold for nothing (JOHTO's KURT) has no money limit
-    maxQuantity = sShopData->totalCost ? GetMoney(&gSaveBlock1Ptr->money) / sShopData->totalCost : MP_BAG_ITEM_CAPACITY;
+    maxQuantity = sShopData->totalCost ? MpShopMoney() / sShopData->totalCost : MP_BAG_ITEM_CAPACITY;
 
     if (maxQuantity > MP_BAG_ITEM_CAPACITY)
         sShopData->maxQuantity = MP_BAG_ITEM_CAPACITY;
     else
         sShopData->maxQuantity = maxQuantity;
+    if (sMpCoupons && sShopData->maxQuantity > 99)
+        sShopData->maxQuantity = 99;   // (Colosseum's)
     if (GetItemPocket(tItemId) == POCKET_TM_HM && sShopData->maxQuantity > 1)
         sShopData->maxQuantity = 1;   // Moemon Co-op: a reusable TM sells one at a time
 
@@ -1196,7 +1247,7 @@ static void Task_BuyHowManyDialogueHandleInput(u8 taskId)
             CopyItemName(tItemId, gStringVar1);
             ConvertIntToDecimalStringN(gStringVar2, tItemCount, STR_CONV_MODE_LEFT_ALIGN, BAG_ITEM_CAPACITY_DIGITS);
             ConvertIntToDecimalStringN(gStringVar3, sShopData->totalCost, STR_CONV_MODE_LEFT_ALIGN, 6);
-            BuyMenuDisplayMessage(taskId, gText_Var1AndYouWantedVar2, BuyMenuConfirmPurchase);
+            BuyMenuDisplayMessage(taskId, sMpCoupons ? MpCouponWords(15167, tItemId, tItemCount) : gText_Var1AndYouWantedVar2, BuyMenuConfirmPurchase);
         }
         else if (JOY_NEW(B_BUTTON))
         {
@@ -1225,7 +1276,7 @@ static void BuyMenuTryMakePurchase(u8 taskId)
     {
         if (AddBagItem(tItemId, tItemCount) == TRUE)
         {
-            BuyMenuDisplayMessage(taskId, gText_HereYouGoThankYou, BuyMenuSubtractMoney);
+            BuyMenuDisplayMessage(taskId, sMpCoupons ? MpCouponWords(15166, tItemId, tItemCount) : gText_HereYouGoThankYou, BuyMenuSubtractMoney);
             RecordItemPurchase(taskId);
             if (S3D_IsSinnohGroup(gSaveBlock1Ptr->location.mapGroup))
             {
@@ -1239,7 +1290,7 @@ static void BuyMenuTryMakePurchase(u8 taskId)
         }
         else
         {
-            BuyMenuDisplayMessage(taskId, gText_NoMoreRoomForThis, BuyMenuReturnToItemList);
+            BuyMenuDisplayMessage(taskId, sMpCoupons ? Orre_Text(15171) : gText_NoMoreRoomForThis, BuyMenuReturnToItemList);
         }
     }
     else
@@ -1263,9 +1314,18 @@ static void BuyMenuSubtractMoney(u8 taskId)
     void Sinnoh_StoreBought(void);
     IncrementGameStat(GAME_STAT_SHOPPED);
     Sinnoh_StoreBought();   // Moemon Kai: the VEILSTONE DEPARTMENT STORE's regulars (src/sinnoh/s3d_misc.c)
-    RemoveMoney(&gSaveBlock1Ptr->money, sShopData->totalCost);
-    PlaySE(SE_SHOP);
-    PrintMoneyAmountInMoneyBox(WIN_MONEY, GetMoney(&gSaveBlock1Ptr->money), 0);
+    if (sMpCoupons)
+    {
+        Orre_AddCoupons(-(s32)sShopData->totalCost);
+        PlaySE(SE_SHOP);
+        MpPrintCoupons();
+    }
+    else
+    {
+        RemoveMoney(&gSaveBlock1Ptr->money, sShopData->totalCost);
+        PlaySE(SE_SHOP);
+        PrintMoneyAmountInMoneyBox(WIN_MONEY, GetMoney(&gSaveBlock1Ptr->money), 0);
+    }
 
     if (sMartInfo.martType == MART_TYPE_NORMAL)
         gTasks[taskId].func = Task_ReturnToItemListAfterItemPurchase;
@@ -1316,6 +1376,13 @@ static void BuyMenuPrintItemQuantityAndPrice(u8 taskId)
     s16 *data = gTasks[taskId].data;
 
     FillWindowPixelBuffer(WIN_QUANTITY_PRICE, PIXEL_FILL(1));
+    if (sMpCoupons)
+    {
+        ConvertIntToDecimalStringN(gStringVar1, sShopData->totalCost, STR_CONV_MODE_LEFT_ALIGN, 7);
+        AddTextPrinterParameterized4(WIN_QUANTITY_PRICE, FONT_NARROW, GetStringRightAlignXOffset(FONT_NARROW, gStringVar1, 78), 1, 0, 0,
+                                     sShopBuyMenuTextColors[COLORID_NORMAL], TEXT_SKIP_DRAW, gStringVar1);
+    }
+    else
     PrintMoneyAmount(WIN_QUANTITY_PRICE, 38, 1, sShopData->totalCost, TEXT_SKIP_DRAW);
     ConvertIntToDecimalStringN(gStringVar1, tItemCount, STR_CONV_MODE_LEADING_ZEROS, BAG_ITEM_CAPACITY_DIGITS);
     StringExpandPlaceholders(gStringVar4, gText_xVar1);
@@ -1333,7 +1400,8 @@ static void Task_ExitBuyMenu(u8 taskId)
 {
     if (!gPaletteFade.active)
     {
-        RemoveMoneyLabelObject();
+        if (!sMpCoupons)
+            RemoveMoneyLabelObject();
         BuyMenuFreeMemory();
         S3D_ShopPicture(FALSE, 0, 0);   // Moemon Kai
         U3D_ShopPicture(FALSE, 0, 0);
@@ -1767,6 +1835,13 @@ void MP_CreatePokemartDirect(const u16 *itemsForSale, bool8 sell)
         Task_HandleShopMenuSell(taskId);
     else
         Task_HandleShopMenuBuy(taskId);
+}
+
+void MP_Shop_Coupons(const u16 *items, const u32 *prices)
+{
+    MP_Shop_SetPrices(items, prices);
+    sMpCoupons = TRUE;
+    MP_CreatePokemartDirect(items, FALSE);
 }
 
 void CreateDecorationShop1Menu(const u16 *itemsForSale)

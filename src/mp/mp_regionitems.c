@@ -144,9 +144,10 @@ static u8 Here(void)
     return r < REGION_COUNT ? r : REGION_HOENN;
 }
 
+// (ORRE's own story items come and go with ORRE by themselves: src/orre/orre_items.c Orre_Items_Sync)
 static bool8 Kept(u16 item)
 {
-    return item == ITEM_NONE || IS_ITEM_HM(item) || Kind(item) == KI_TRAVEL;
+    return item == ITEM_NONE || IS_ORRE_ITEM(item) || IS_ITEM_HM(item) || Kind(item) == KI_TRAVEL;
 }
 
 // The item goes along at customs: Kai's own only (the user, 2026-11-13). An HM never goes along: customs puts it in

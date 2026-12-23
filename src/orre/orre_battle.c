@@ -63,8 +63,6 @@ void Orre_Vm_RoomSound(void);   // orre_vm.c
 #define TMON_COUNT 0x14A6B4
 #define TMON_SIZE 0x50
 
-#define LAST_COLO_ITEM 348        // (Colosseum's items to here are Gen 3's numbers; past it its own key items)
-
 extern const struct Trainer gTrainersBase[];
 extern const u32 gTrainersBaseCount;
 void MPNet_Log(const char *fmt, ...);
@@ -150,7 +148,7 @@ static void TextInto(u8 *out, u32 msg, u32 n)
 
 static u16 Item(u16 coloItem)
 {
-    return coloItem <= LAST_COLO_ITEM ? coloItem : ITEM_NONE;
+    return Orre_KaiItem(coloItem);
 }
 
 // ---- a trainer's team

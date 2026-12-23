@@ -806,6 +806,7 @@ static bool8 TryStartStepCountScript(u16 metatileBehavior)
     {
         void Sinnoh_MiscStep(void);
         Sinnoh_MiscStep();   // Moemon Kai: AMITY SQUARE's walker counts its steps (src/sinnoh/s3d_misc.c)
+        Orre_Vm_Step();       // Moemon Kai: ORRE's: AGATE's TAILLOW finds its next BERRY (src/orre/orre_vm.c)
         Orre_Shadow_Step();   // Moemon Kai: Shadow Pokémon's hearts open as they walk (src/orre/orre_shadow.c)
     }
     if (SafariZoneTakeStep() == TRUE)

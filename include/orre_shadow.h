@@ -75,6 +75,8 @@ void Orre_Shadow_Drop(struct Pokemon *mon, u8 source, u8 strength);   // a sourc
 u8 Orre_Shadow_HyperChance(struct Pokemon *mon);        // % (0 not Shadow)
 u8 Orre_Shadow_CallChance(struct Pokemon *mon);
 void Orre_Shadow_Purified(struct Pokemon *mon);         // no longer Shadow (its record goes)
+bool8 Orre_Shadow_EndHyper(struct Pokemon *mon);
+bool8 MP_OrreDaycare_Has(struct BoxPokemon **mon);   // (daycare.c)
 void Orre_Shadow_Step(void);            // a step taken: the party's (and the day care's) step counts
 
 // ---- in battle (Colosseum's rules: pokemon_data.c pokemonBiosGetPokemonWazaPtr, fight_range_*.c)

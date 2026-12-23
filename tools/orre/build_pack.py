@@ -66,6 +66,11 @@ def prop_models():
     return sorted(set(re.findall(r'\{\d+, "([^"]+)"\}', open(p).read()))) if os.path.exists(p) else []
 
 
+# The treasures' models (src/orre/orre_treasure.c), posed: the red chest shut, its lid going up and open; the sparkle of
+# an item on the ground (its 42 frames, six apart); EIN's FILE: "*<model>@<n>", (animation, frame) each
+POSES = {"t_box_00": [(0, 0), (1, 3), (1, 6), (2, 0)], "kirari": [(0, 6 * i) for i in range(7)], "bbook": [(0, 0)]}
+
+
 def is_data(arc, fn):
     """A file orre_data.pak keeps: the types above, the sound projects (common's snd_*_proj / _pool / _sdir), and the
     textures of TEX_ARCHIVES."""
@@ -408,13 +413,14 @@ def build(src, out):
     # the props (src/data/orre_props.h: the rooms' people with no ORRE person: a sack, a truck, a statue, a POKeMON):
     # Colosseum's own model as a map entry "*<model>" with no grid, posed at its first animation's first frame, in its
     # own units about its feet (src/orre/o3d.c draws it where its person stands, turned as it's turned)
-    for stem in prop_models():
+    for stem, pose, frame, name in ([(s, 0, 0, s) for s in prop_models()]
+                                    + [(s, a, fr, "%s@%d" % (s, i)) for s, ps in POSES.items() for i, (a, fr) in enumerate(ps)]):
         found = sorted(p_ for arc in os.listdir(src) for p_ in [os.path.join(src, arc, stem + ".dat")] if os.path.exists(p_))
         if not found:
             print("note: no model %s.dat for a prop" % stem)
             continue
         f, root, anims = hsd_anim.model(found[0])
-        ms = hsd_anim.load_posed(f, root, anims[0], 0) if anims else [m for st in hsd.model_sets(f) for m in st]
+        ms = hsd_anim.load_posed(f, root, anims[min(pose, len(anims) - 1)], frame) if anims else [m for st in hsd.model_sets(f) for m in st]
         remap = []
         for raw in f.raw_images:
             k = hashlib.sha1(repr(raw[:3]).encode() + raw[3] + bytes([raw[4]]) + raw[5]).digest()
@@ -428,7 +434,7 @@ def build(src, out):
             body.append(mesh_bytes(m, remap[m.tex] if 0 <= m.tex < len(remap) else -1))
         body.append(struct.pack("<I", 0))
         raw_body = b"".join(body)
-        maps.append(("*" + stem, zlib.compress(raw_body, 9), len(raw_body)))
+        maps.append(("*" + name, zlib.compress(raw_body, 9), len(raw_body)))
     # orre3d.pak
     head = struct.pack("<4sIII", b"ORZ3", VERSION, len(tex_list), len(maps))
     tex_table, tex_data = [], []

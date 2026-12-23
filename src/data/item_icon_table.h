@@ -436,6 +436,7 @@ const u32 *const gItemIconTable[ITEMS_COUNT + 1][2] =
     ITEM_ICONS_TM2   // Moemon Kai: TM51-TM92
     ITEM_ICONS_TM3   // Moemon Kai: TM93 on
     ITEM_ICONS_TM4   // Moemon Kai: TM140 on
+    ITEM_ICONS_ORRE   // Moemon Kai: ORRE's own items
     [ITEM_POKETCH] = {gItemIcon_Itemfinder, gItemIconPalette_Itemfinder},   // Moemon Kai
     [ITEM_POKE_RADAR] = {gItemIcon_DevonScope, gItemIconPalette_DevonScope},   // Moemon Kai
     [ITEM_GALACTIC_KEY] = {gItemIcon_CardKey, gItemIconPalette_CardKey},   // Moemon Kai: a stand-in

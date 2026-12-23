@@ -1193,6 +1193,7 @@ const u32 gPokeblockFeedBg_Tilemap[] = INCGFX_U32("graphics/pokeblock/feeding_bg
 #include "data/graphics/items_qz.h"   // Moemon Kai: Johto / Kanto items
 #include "data/graphics/items_gen59.h"   // Moemon Kai: Gen 5-9 items
 #include "data/graphics/items_unova.h"   // Moemon Kai: UNOVA's new items (tools/unova/gen_new_items.py)
+#include "data/graphics/items_orre.h"   // Moemon Kai: ORRE's own items (tools/orre/gen_items.py)
 #include "data/graphics/decorations.h"
 
 const u32 gBattleAnimSpritePal_Shock3[] = INCGFX_U32("graphics/battle_anims/sprites/shock_3.png", ".gbapal.lz");

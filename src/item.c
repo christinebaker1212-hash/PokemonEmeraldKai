@@ -29,6 +29,7 @@ EWRAM_DATA struct BagPocket gBagPockets[POCKETS_COUNT] = {0};
 #include "data/text/item_descriptions_tm2.h"   // Moemon Kai: TM51-TM92
 #include "data/text/item_descriptions_tm3.h"   // Moemon Kai: TM93 on
 #include "data/text/item_descriptions_tm4.h"   // Moemon Kai: TM140 on
+#include "data/text/item_descriptions_orre.h"   // Moemon Kai: ORRE's own items
 #include "data/text/item_descriptions_qz.h"   // Moemon Kai: Johto / Kanto items
 #undef gItems
 #define gItems gItemsBase   // (Moemon Maker: the built table; the game reads gItemsTable, include/item.h)

@@ -301,6 +301,23 @@ void Orre_Shadow_Step(void)
         if (r)
             StepRec(r, GetNatureFromPersonality(r->personality), ORRE_DP_DAYCARE);
     }
+    {
+        // (AGATE's own: daycare.c)
+        struct BoxPokemon *box;
+        struct OrreShadowRec *r;
+        if (MP_OrreDaycare_Has(&box) && (r = RecOfBox(box)) != NULL)
+            StepRec(r, GetNatureFromPersonality(r->personality), ORRE_DP_DAYCARE);
+    }
+}
+
+// HYPER MODE over (a SCENT, Colosseum's cologne: item_use.c): TRUE if it was in it
+bool8 Orre_Shadow_EndHyper(struct Pokemon *mon)
+{
+    struct OrreShadowRec *r = RecOf(mon);
+    if (r == NULL || !(r->flags & REC_HYPER))
+        return FALSE;
+    r->flags &= ~REC_HYPER;
+    return TRUE;
 }
 
 // ---- in battle

@@ -18,6 +18,8 @@
 #include <string.h>
 #include <math.h>
 #include "global.h"
+#include "pokemon_storage_system.h"
+#include "daycare.h"
 #include "random.h"
 #include "data.h"
 #include "event_data.h"
@@ -89,7 +91,7 @@ enum { T_FREE, T_RUN, T_WAIT, T_DONE };
 enum { W_NONE, W_FRAMES, W_MESSAGE, W_MESSAGE_KEY, W_YESNO, W_BATTLE, W_MOVE, W_SCREEN, W_FANFARE, W_CAMERA, W_THREAD, W_FADE, W_NEWS, W_CAM_MOVE };
 
 // Kai's screens a scene opens (W_SCREEN): Orre_EventScript_VmHoldLoop goes to them while the scene waits
-enum { SCREEN_NONE, SCREEN_SHOP, SCREEN_PC, SCREEN_WARP, SCREEN_CHOICE, SCREEN_RELIC, SCREEN_NAME };
+enum { SCREEN_NONE, SCREEN_SHOP, SCREEN_PC, SCREEN_WARP, SCREEN_CHOICE, SCREEN_RELIC, SCREEN_NAME, SCREEN_PARTY, SCREEN_FORGET, SCREEN_RENAME };
 
 // Colosseum's shops (menuShopOpen N): tools/orre/gen_shops.py
 struct OrreShop
@@ -117,6 +119,9 @@ struct Thread
     u32 message;          // W_MESSAGE*: the line shown (shown again if the field hid it)
     u16 battle;           // W_BATTLE: the battle asked for
     u32 moveGroup, moveIndex;   // W_MOVE: the person whose walk it waits for
+    u8 seq, slot, giveState;   // Colosseum's own C for this step (orre_seq.inc.c), the party slot chosen
+    s32 seqState, v[4];
+    bool8 uses;           // SCREEN_CHOICE: the items that work here (sUse), not messages
     u8 screen, shop;      // W_SCREEN: the screen asked for (SCREEN_*), Colosseum's shop number
     u32 choices[8];       // SCREEN_CHOICE: the choices' messages (std199_menuDisplayCustomMenu)
     u8 nchoices;
@@ -180,6 +185,13 @@ static bool8 LoadData(void)
         return FALSE;
     sData = sRel + off;
     return TRUE;
+}
+
+const u8 *Orre_Vm_Data(u32 *size)
+{
+    bool8 ok = LoadData();
+    *size = ok ? sDataSize : 0;
+    return ok ? sData : NULL;
 }
 
 static bool8 BankFrom(struct Bank *b, const u8 *src, u32 size)
@@ -456,22 +468,16 @@ static const struct { u16 n; u8 ret; } sQuiet[] = {
     {193, 1}, {221, 0}, {244, 0}, {70, 0}, {168, 0}, {231, 0},
     {63, 0}, {64, 0}, {66, 0}, {67, 0}, {76, 0}, {77, 0}, {151, 0}, {155, 1},
     {97, 0}, {197, 0}, {161, 0}, {162, 0}, {136, 0}, {144, 0},
-    {173, 0}, {17, 0},
-    {243, 0}, {111, 0}, {49, 0}, {189, 0}, {214, 0}, {186, 0}, {234, 0},
+    {173, 0},
+    {243, 0}, {111, 0}, {49, 0}, {189, 0},
     {196, 0}, {166, 0},
     {225, 0}, {246, 0},   // (the party noted for a challenge's check; the save's continue point: Kai's save)
     {223, 0}, {236, 0}, {239, 0},   // (MT. BATTLE's rest stops: save and quit (Kai saves any time); POKe COUPONS: not yet)
 };
 
-// Colosseum's own items past Gen 3's (its key items: the story's keys, DNA samples...) as Kai-side ORRE flags: what a
-// script asks (scriptHaveItem) and gives (scriptAddItem / scriptGetItem); Kai's bag has Gen 3's (to 348)
-#define ORRE_KEY_ITEM_FIRST 349
-#define ORRE_KEY_ITEM_FLAG(item) (ORRE_KAI_FLAG_FIRST + 0x10 + ((item) - ORRE_KEY_ITEM_FIRST))
-#define IS_ORRE_KEY_ITEM(item) ((item) >= ORRE_KEY_ITEM_FIRST && ORRE_KEY_ITEM_FLAG(item) < ORRE_FLAG_SNAG_MACHINE)
-
 #define ROOM_MT_BATTLE_PC 75   // (D2_pc_1F: MT. BATTLE's reception)
 #define ROOM_PCBOX_MENU 913    // (Colosseum's menu rooms: the PC's boxes)
-#define LAST_COLO_ITEM 348     // (Colosseum's items to here are Gen 3's numbers, Kai's own)
+#define COLO_TIME_FLUTE 537
 
 // std217's gifts as Colosseum makes them (heroPokemonGetPrasle / GetHouou): species, level, its OT's name (a message)
 // and number; to the party, else the PC
@@ -497,11 +503,6 @@ static void Orre_GiveGift(u32 kind)
     MPNet_Log("orre vm: gift %u: species %u", kind, sGifts[kind].species);
 }
 
-static u16 KaiItem(u32 coloItem)
-{
-    return coloItem <= LAST_COLO_ITEM ? coloItem : ITEM_NONE;
-}
-
 static void WordsOf(u8 *out, u8 ctl, u32 value)
 {
     switch (ctl)
@@ -510,7 +511,7 @@ static void WordsOf(u8 *out, u8 ctl, u32 value)
         StringCopy(out, Orre_Text(value));
         break;
     case 0x2D: case 0x2E: case 0x29:                                       // (item, item2, item_name)
-        CopyItemName(value <= 348 ? value : ITEM_NONE, out);
+        CopyItemName(Orre_KaiItem(value), out);
         break;
     case 0x32: case 0x33: case 0x4E: case 0x58: case 0x10: case 0x0F:    // (pokemon, pokemon2, pokemon_id, tribe...)
         StringCopy(out, gSpeciesNames[value < NUM_SPECIES ? value : 0]);
@@ -523,6 +524,10 @@ static void WordsOf(u8 *out, u8 ctl, u32 value)
         break;
     }
 }
+
+void Orre_RelicStoneFor(u8 slot);   // (party_menu.c)
+void MP_Shop_Coupons(const u16 *items, const u32 *prices);   // (shop.c)
+extern const u8 gText_Cancel[];
 
 u32 MP_TextPrinterDebug(u8 id);
 static void ShowMessage(struct Thread *t, u32 msg, bool8 key)
@@ -958,6 +963,75 @@ static void KeepGates(void)
             }
 }
 
+// ---- the key slots (Colosseum's floor events of kind 4 and its item menu's queue: std017_menuQueueAdd, std208, which
+// opens the BAG at the slot, heroMoveAddAutoEvent, which runs the item's script once the player can move)
+static struct { u16 item; u32 script; } sUse[8];
+static u32 sUseCount;
+static struct { u32 script, item, value; } sAuto;
+
+static void Run(struct Thread *t);
+
+void Orre_Vm_AutoEvent(u32 script, u32 item, u32 value)
+{
+    sAuto.script = script, sAuto.item = item, sAuto.value = value;
+}
+
+// The items that work where the player faces, those they have
+static void UsesHere(void)
+{
+    static const u32 sNoArgs[4];
+    u32 id = Orre_Use_Script(), i, n = 0;
+    struct Thread *c;
+    sUseCount = 0;
+    if (id == 0 || (c = Start(id, 4, sNoArgs, FALSE)) == NULL)
+        return;
+    Run(c);
+    c->state = T_DONE;
+    for (i = 0; i < sUseCount; i++)
+        if (sUse[i].item && Orre_HasItem(sUse[i].item))
+            sUse[n++] = sUse[i];
+    sUseCount = n;
+}
+
+// Item COLO's script where the player faces, 0: it does nothing there
+u32 Orre_Vm_UseHere(u32 colo)
+{
+    u32 i;
+    if (sRoom == 0)
+        return 0;
+    UsesHere();
+    for (i = 0; i < sUseCount; i++)
+        if (sUse[i].item == colo)
+            return sUse[i].script;
+    return 0;
+}
+
+#include "orre_seq.inc.c"
+
+// The TIME FLUTE from the BAG, at the stone
+void Orre_Vm_PlayFlute(u32 script)
+{
+    struct Thread *t = StartSeq(SEQ_FLUTE, script);
+    if (t)
+        Hold(t);
+}
+
+// The script an item used runs, once the player can move again (heroMoveMain)
+static void AutoEvent(void)
+{
+    u32 args[4] = {sAuto.item, sAuto.value, 0, 0}, script = sAuto.script;
+    struct Thread *t;
+    if (script == 0 || sHolder != NULL || sHoldPending || sHolding || LoopNotStarted() || ScriptContext_IsEnabled()
+     || gMain.callback2 != CB2_Overworld)
+        return;
+    sAuto.script = 0;
+    if ((t = Start(script, 4, args, FALSE)) != NULL)
+    {
+        MPNet_Log("orre vm: item %u used: %08X", args[0], script);
+        Hold(t);
+    }
+}
+
 static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
 {
     V z = {0};
@@ -1020,14 +1094,16 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
             LetGo(t);
         }
         return 0;
-    case N_SHOP_OPEN:   // menuShopOpen(N): Kai's POKeMART with Colosseum's list N (the coupon counters: not yet)
-        if (ARG(0).u < ORRE_SHOP_COUNT && sOrreShops[ARG(0).u].kind <= 1 && sOrreShops[ARG(0).u].items[0])
+    case N_SHOP_OPEN:   // menuShopOpen(N): Kai's POKeMART with Colosseum's list N (kind 4: MT. BATTLE's counter)
+        if (ARG(0).u < ORRE_SHOP_COUNT && sOrreShops[ARG(0).u].kind == 4)
+            t->seq = SEQ_COUPONS, t->seqState = 0, t->shop = ARG(0).u;
+        else if (ARG(0).u < ORRE_SHOP_COUNT && sOrreShops[ARG(0).u].kind <= 1 && sOrreShops[ARG(0).u].items[0])
         {
             t->wait = W_SCREEN, t->screen = SCREEN_SHOP, t->shop = ARG(0).u, t->screenOpen = FALSE;
             MPNet_Log("orre vm: shop %u", ARG(0).u);
         }
         else
-            MPNet_Log("orre vm: shop %u not opened (POKe COUPONS)", ARG(0).u);
+            MPNet_Log("orre vm: shop %u not opened (a menu of Colosseum's own)", ARG(0).u);
         return 0;
     case N_WARP_MENU_ROOM:   // std098_mapWarpToMenuRoom: the PC's boxes are Kai's PC; the other menus aren't yet
         if (ARG(0).u == ROOM_PCBOX_MENU)
@@ -1101,38 +1177,43 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
         else
             RemoveMoney(&gSaveBlock1Ptr->money, -ARG(0).s);
         return GetMoney(&gSaveBlock1Ptr->money);
-    case N_HAVE_ITEM:
-        if (IS_ORRE_KEY_ITEM(ARG(0).u))
-            return Orre_Flag(ORRE_KEY_ITEM_FLAG(ARG(0).u));
-        return KaiItem(ARG(0).u) && CheckBagHasItem(KaiItem(ARG(0).u), 1);
-    case N_ADD_ITEM:
-        if (IS_ORRE_KEY_ITEM(ARG(0).u))
-        {
-            Orre_SetFlag(ORRE_KEY_ITEM_FLAG(ARG(0).u), ARG(1).s > 0);
-            return 0;
-        }
-        if (!KaiItem(ARG(0).u))
-            return 0;
-        if (ARG(1).s > 0)
-            return AddBagItem(KaiItem(ARG(0).u), ARG(1).s);
-        if (ARG(1).s < 0)
-            return RemoveBagItem(KaiItem(ARG(0).u), -ARG(1).s);
-        return 0;
+    case N_HAVE_ITEM: return Orre_HasItem(ARG(0).u);
+    case N_ADD_ITEM: return Orre_AddItem(ARG(0).u, ARG(1).s);
     case N_GET_ITEM:   // scriptGetItem(item, count): floorEventGetTresure(4): the fanfare, the item, its line
+        t->seq = SEQ_GIVE, t->seqState = 0, t->giveState = 0;
+        t->v[0] = ARG(0).u, t->v[1] = ARG(1).s > 0 ? ARG(1).s : 1, t->v[2] = 4;
+        return 0;
+    case 84: t->seq = SEQ_RATER, t->seqState = 0; return 0;
+    case 85: t->seq = SEQ_DAYCARE, t->seqState = 0; return 0;
+    case 86: t->seq = SEQ_DELETER, t->seqState = 0; return 0;
+    case 87: t->seq = SEQ_BERRIES, t->seqState = 0; return 0;
+    case 17:   // std017_menuQueueAdd(item, script): an item that works at this spot
+        if (sUseCount < ARRAY_COUNT(sUse))
+            sUse[sUseCount].item = ARG(0).u, sUse[sUseCount].script = ARG(1).u, sUseCount++;
+        return 0;
+    case 208:   // std208 (heroMoveRunEvent(1)): the BAG at a key slot: the items the player has that work there
+        UsesHere();
+        if (sUseCount == 0)
+            return 0;
+        t->uses = TRUE;
+        t->nchoices = sUseCount + 1;
+        t->wait = W_SCREEN, t->screen = SCREEN_CHOICE, t->screenOpen = FALSE;
+        if (!t->holds)
+            Hold(t);
+        return 0;
+    case 34:    // heroMoveAddAutoEvent(script, 4 arguments): the elevator's arrival (the common bank's 7) is the maps'
+        if (ARG(0).u != 0x05960007)   // own links' here
+            Orre_Vm_AutoEvent(ARG(0).u, ARG(1).u, ARG(2).u);
+        return 0;
+    case 186: return Orre_AddCoupons(ARG(0).s);   // scriptAddPokecoupon(delta): how many now
+    case 214: Orre_Treasure_SetDisp(ARG(0).u, ARG(1).u != 0); return 0;
+    case 234:   // scriptGetEarthRibbon: MT. BATTLE's hundred beaten: the whole party's
         {
-            u32 item = ARG(0).u, count = ARG(1).s > 0 ? ARG(1).u : 1, msg = count == 1 ? 0x3CB8 : 0x3CBD;
-            u8 words[ORRE_STR_VAR_SIZE];
-            WordsOf(words, 0x2D, item);
-            Orre_SetStrVar(0x2D, words);
-            WordsOf(words, 0x2F, count);
-            Orre_SetStrVar(0x2F, words);
-            if (IS_ORRE_KEY_ITEM(item))
-                Orre_SetFlag(ORRE_KEY_ITEM_FLAG(item), TRUE);
-            else if (KaiItem(item) && !AddBagItem(KaiItem(item), count))
-                AddPCItem(KaiItem(item), count), msg = count == 1 ? 0x3CBA : 0x3CBB;   // (a full bag: the PC)
-            PlayFanfare(MUS_OBTAIN_ITEM);
-            ShowMessage(t, msg, TRUE);
-            MPNet_Log("orre vm: item %u x%u", item, count);
+            u32 i;
+            u8 on = TRUE;
+            for (i = 0; i < PARTY_SIZE; i++)
+                if (GetMonData(&gPlayerParty[i], MON_DATA_SPECIES) && !GetMonData(&gPlayerParty[i], MON_DATA_IS_EGG))
+                    SetMonData(&gPlayerParty[i], MON_DATA_EARTH_RIBBON, &on);
             return 0;
         }
     case N_FLOOR_LINK:      // floorLink(room, entry): to Colosseum's room ROOM, landing on its entry ENTRY
@@ -1228,11 +1309,17 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
                     c++;
             return c;
         }
-    case N_RELIVE:   // preReliveSetParameter(0, 0): the RELIC STONE's purification: Kai's (party_menu.c Orre_RelicStone)
-        if (ARG(0).u == 0)
-            t->wait = W_SCREEN, t->screen = SCREEN_RELIC, t->screenOpen = FALSE;
-        else
-            MPNet_Log("orre vm: relive mode %u (%u) not converted yet", ARG(0).u, ARG(1).u);
+    case N_RELIVE:   // preReliveSetParameter(MODE, INDEX): the RELIC STONE's purification (party_menu.c Orre_RelicStone):
+        // 0 a POKeMON whose heart is open; 1 the TIME FLUTE's: party member INDEX, however shut its heart (CELEBI comes)
+        if (ARG(0).u == 1)
+        {
+            Orre_RelicStoneFor(ARG(1).u);
+            Orre_AddItem(COLO_TIME_FLUTE, -1);
+            OrreSound_Play(0x3C8, 0xFF, FALSE);
+        }
+        t->wait = W_SCREEN, t->screen = SCREEN_RELIC, t->screenOpen = FALSE;
+        if (!t->holds)
+            Hold(t);
         return 0;
     case N_NAME_ENTRY:   // menuNameEntryOpen(MODE, N): 0 the hero's name (Kai's player has theirs), 1 the partner's:
         // PHENAC's scene, once she's out of the sack: Kai's naming screen under Colosseum's "Her name is..."
@@ -1394,7 +1481,13 @@ static void Run(struct Thread *t)
     u32 steps = 0;
     while (t->state == T_RUN && t->wait == W_NONE && steps++ < VM_STEPS_PER_FRAME)
     {
-        u8 op = Code8(t);
+        u8 op;
+        if (t->seq)
+        {
+            SeqStep(t);
+            continue;
+        }
+        op = Code8(t);
         switch (op)
         {
         case 0: break;
@@ -1656,14 +1749,26 @@ static void Poll(struct Thread *t)
         else if (!t->screenOpen && sHolding)
         {
             sScreen = t->screen, sShop = t->shop, sScreenThread = t;
+            gSpecialVar_0x8004 = t->slot;   // (the party member the screen is about)
             t->screenOpen = TRUE;
             sHolding = FALSE;
             ScriptContext_Enable();
         }
         else if (t->screenOpen && sHolding)
         {
-            if (t->screen == SCREEN_CHOICE)
+            if (t->screen == SCREEN_CHOICE && t->uses)
+            {
+                t->uses = FALSE;
+                if (t->result < sUseCount)
+                    Orre_Vm_AutoEvent(sUse[t->result].script, sUse[t->result].item, 0);
+                Resume(t, 0);
+            }
+            else if (t->screen == SCREEN_CHOICE)
                 Resume(t, t->result);
+            else if (t->screen == SCREEN_PARTY)
+                t->slot = gSpecialVar_0x8004, t->wait = W_NONE;
+            else if (t->screen == SCREEN_FORGET)
+                t->v[0] = gSpecialVar_0x8005, t->wait = W_NONE;
             else
                 t->wait = W_NONE;
         }
@@ -1686,6 +1791,12 @@ static void Poll(struct Thread *t)
 }
 
 // ---- the game's side
+
+void Orre_Vm_Step(void)
+{
+    if (sRoom && Orre_Flag(FLAG_TAILLOW_MET) && Orre_FlagValue(FLAG_TAILLOW_STEPS) < 10000)
+        Orre_SetFlagValue(FLAG_TAILLOW_STEPS, Orre_FlagValue(FLAG_TAILLOW_STEPS) + 1);
+}
 
 // Every overworld frame (O3D_Update): the room's threads run until they wait
 void Orre_Vm_Frame(void)
@@ -1733,11 +1844,13 @@ void Orre_Vm_Frame(void)
         return;   // (the field comes back: the scripts wait until it's there, as Colosseum's fades do)
     TryHold();
     KeepGates();
+    Orre_Treasure_Frame();
     if (sRoom)
         TouchDoors();
     Orre_Npcs_Frame();   // (people's looped walk lists)
     if (sHolder == NULL && !sHoldPending && !ScriptContext_IsEnabled() && sRoom)
         Orre_Touch_Frame();   // (the touch spots: orre_npcs.c)
+    AutoEvent();
     for (i = 0; i < VM_THREADS; i++)
     {
         struct Thread *t = &sThreads[i];
@@ -1835,6 +1948,7 @@ void Orre_Vm_Stop(void)
     HoldLock();
     sRoom = 0;
     Orre_Npcs_Clear();
+    Orre_Treasure_Clear();
 }
 
 // The player arrived in an ORRE room: its bank, its set-up, its main loop (Colosseum's floor record)
@@ -1881,6 +1995,7 @@ void Orre_Vm_RoomEntered(void)
     }
     LoadRoomBank(file);
     Orre_Npcs_RoomEntered(room);
+    Orre_Treasure_RoomEntered(room);
     if ((floor = FloorOf(room)) == NULL || sRoomBank.d == NULL)
         return;
     {
@@ -1988,7 +2103,8 @@ void Orre_VmChoice(void)
     struct Thread *t = sScreenThread;
     u32 i, n = t ? t->nchoices : 0;
     for (i = 0; i < n; i++)
-        sActions[i].text = Orre_Text(t->choices[i]), sActions[i].func.void_u8 = NULL;
+        sActions[i].text = !t->uses ? Orre_Text(t->choices[i]) : i < sUseCount ? GetItemName(Orre_KaiItem(sUse[i].item)) : gText_Cancel,
+        sActions[i].func.void_u8 = NULL;
     if (n == 0 || !ScriptMenu_MultichoiceList(1, 1, sActions, n, FALSE))
     {
         gSpecialVar_Result = 0;
@@ -2007,7 +2123,11 @@ void Orre_VmChoiceDone(void)
 // (special, waitstate) Colosseum's shop sShop as Kai's POKeMART (it lets the script go on when it closes)
 void Orre_VmShop(void)
 {
-    CreatePokemartMenu(sOrreShops[sShop < ORRE_SHOP_COUNT ? sShop : 0].items);
+    const struct OrreShop *s = &sOrreShops[sShop < ORRE_SHOP_COUNT ? sShop : 0];
+    if (s->kind == 4)
+        MP_Shop_Coupons(s->items, sOrreCouponPrices);   // (MT. BATTLE's counter: src/shop.c)
+    else
+        CreatePokemartMenu(s->items);
 }
 
 // (special) Orre_EventScript_Check: the player checked the spot VAR_0x8004 (a row of src/data/orre_room_checks.h,

@@ -26,6 +26,8 @@ void ItemUseOutOfBattle_SacredAsh(u8 taskId);
 void ItemUseOutOfBattle_PPRecovery(u8 taskId);
 void ItemUseOutOfBattle_PPUp(u8 taskId);
 void ItemUseOutOfBattle_RareCandy(u8 taskId);
+void ItemUseOutOfBattle_OrreScent(u8 taskId);   // Moemon Kai: ORRE's SCENTS and keys (src/orre/orre_items.c)
+void ItemUseOutOfBattle_OrreKey(u8 taskId);
 void ItemUseOutOfBattle_TMHM(u8 taskId);
 void ItemUseOutOfBattle_Repel(u8 taskId);
 void ItemUseOutOfBattle_EscapeRope(u8 taskId);

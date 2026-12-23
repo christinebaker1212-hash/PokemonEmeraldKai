@@ -1,5 +1,6 @@
 #include "global.h"
-#include "orre_shadow.h"   // Moemon Kai: Shadow Pokémon
+#include "orre_shadow.h"
+#include "orre.h"   // Moemon Kai: Shadow Pokémon
 #include "sinnoh_tower.h"
 #include "mp_region.h"
 #include "mp.h"
@@ -6766,6 +6767,50 @@ static void Task_OrreRelicAfterText(u8 taskId)
     gTasks[taskId].func = Task_MpCandyNext;
 }
 
+// The TIME FLUTE's (CELEBI's): the party member it's for, however shut its heart; PARTY_SIZE: the stone's own
+static u8 sOrreFluteSlot = PARTY_SIZE;
+
+void Orre_RelicStoneFor(u8 slot)
+{
+    sOrreFluteSlot = slot;
+}
+
+// A SCENT (Colosseum's COLOGNE MASSAGE, script 16's useCologne): its own words, the POKeMON's cry, how good it feels;
+// a Shadow POKeMON's heart opens some and HYPER MODE ends. Used up on any POKeMON, as Colosseum's
+void ItemUseCB_OrreScent(u8 taskId, TaskFunc task)
+{
+    static const u16 sWords[][2] = {{15094, 15096}, {17013, 15097}, {17014, 15098}};   // (JOY, EXCITE, VIVID)
+    struct Pokemon *mon = &gPlayerParty[gPartyMenu.slotId];
+    u32 kind = Orre_ColoItem(gSpecialVar_ItemId) - 543;
+    u8 name[max(32, POKEMON_NAME_BUFFER_SIZE)], *end;
+    if (kind >= ARRAY_COUNT(sWords))
+        kind = 0;
+    PlaySE(SE_USE_ITEM);
+    GetMonNickname(mon, name);
+    Orre_SetStrVar(0x32, name);
+    StringExpandPlaceholders(gStringVar4, Orre_Text(sWords[kind][0]));
+    end = gStringVar4 + StringLength(gStringVar4);
+    *end++ = CHAR_PROMPT_CLEAR;
+    StringExpandPlaceholders(end, Orre_Text(15095));
+    if (Orre_Shadow_EndHyper(mon))
+    {
+        end += StringLength(end), *end++ = CHAR_PROMPT_CLEAR;
+        StringExpandPlaceholders(end, Orre_Text(17015));
+    }
+    if (Orre_Shadow_Dp(mon) > 0)
+    {
+        Orre_Shadow_Drop(mon, ORRE_DP_SCENT, kind + 1);
+        end += StringLength(end), *end++ = CHAR_PROMPT_CLEAR;
+        StringExpandPlaceholders(end, Orre_Text(sWords[kind][1]));
+    }
+    PlayCry_Normal(GetMonData(mon, MON_DATA_SPECIES), 0);
+    RemoveBagItem(gSpecialVar_ItemId, 1);
+    gPartyMenuUseExitCallback = TRUE;
+    DisplayPartyMenuMessage(gStringVar4, TRUE);
+    ScheduleBgCopyTilemapToVram(2);
+    gTasks[taskId].func = task;
+}
+
 static void ItemUseCB_OrreRelic(u8 taskId, TaskFunc task)
 {
     // Colosseum's words (M3_shrine_1F_rl.msg 15120, 15115, 15116)
@@ -6779,7 +6824,7 @@ static void ItemUseCB_OrreRelic(u8 taskId, TaskFunc task)
     PlaySE(SE_SELECT);
     sMpCandy.task = task;
     sMpCandy.relic = FALSE;
-    if (Orre_Shadow_Level(mon) != ORRE_SHADOW_OPEN)
+    if (Orre_Shadow_Level(mon) != ORRE_SHADOW_OPEN && gPartyMenu.slotId != sOrreFluteSlot)
     {
         gPartyMenuUseExitCallback = FALSE;
         DisplayPartyMenuMessage(gText_WontHaveEffect, TRUE);
@@ -6805,6 +6850,15 @@ static void ItemUseCB_OrreRelic(u8 taskId, TaskFunc task)
     gTasks[taskId].func = Task_OrreRelicAfterText;
 }
 
+static void Task_OrreFlute(u8 taskId)
+{
+    if (!gPaletteFade.active)
+    {
+        ItemUseCB_OrreRelic(taskId, Task_ClosePartyMenuAfterText);
+        sOrreFluteSlot = PARTY_SIZE;
+    }
+}
+
 static void Task_OrreRelicStone(u8 taskId)
 {
     if (!gPaletteFade.active)
@@ -6812,8 +6866,10 @@ static void Task_OrreRelicStone(u8 taskId)
         CleanupOverworldWindowsAndTilemaps();
         gItemUseCB = ItemUseCB_OrreRelic;
         gSpecialVar_ItemId = ITEM_NONE;
-        InitPartyMenu(PARTY_MENU_TYPE_FIELD, PARTY_LAYOUT_SINGLE, PARTY_ACTION_USE_ITEM, FALSE, PARTY_MSG_CHOOSE_MON,
-                      Task_HandleChooseMonInput, CB2_ReturnToFieldContinueScriptPlayMapMusic);
+        if (sOrreFluteSlot < PARTY_SIZE)
+            gPartyMenu.slotId = sOrreFluteSlot;
+        InitPartyMenu(PARTY_MENU_TYPE_FIELD, PARTY_LAYOUT_SINGLE, PARTY_ACTION_USE_ITEM, sOrreFluteSlot < PARTY_SIZE, PARTY_MSG_CHOOSE_MON,
+                      sOrreFluteSlot < PARTY_SIZE ? Task_OrreFlute : Task_HandleChooseMonInput, CB2_ReturnToFieldContinueScriptPlayMapMusic);
         DestroyTask(taskId);
     }
 }
