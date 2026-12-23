@@ -93,7 +93,7 @@ struct Bank
 };
 
 enum { T_FREE, T_RUN, T_WAIT, T_DONE };
-enum { W_NONE, W_FRAMES, W_MESSAGE, W_MESSAGE_KEY, W_YESNO, W_BATTLE, W_MOVE, W_SCREEN, W_FANFARE, W_CAMERA, W_THREAD, W_FADE, W_NEWS, W_CAM_MOVE, W_THING };
+enum { W_NONE, W_FRAMES, W_MESSAGE, W_MESSAGE_KEY, W_YESNO, W_BATTLE, W_MOVE, W_SCREEN, W_FANFARE, W_CAMERA, W_THREAD, W_FADE, W_NEWS, W_CAM_MOVE, W_THING, W_TRAIN };
 
 // Kai's screens a scene opens (W_SCREEN): Orre_EventScript_VmHoldLoop goes to them while the scene waits
 enum { SCREEN_NONE, SCREEN_SHOP, SCREEN_PC, SCREEN_WARP, SCREEN_CHOICE, SCREEN_RELIC, SCREEN_NAME, SCREEN_PARTY, SCREEN_FORGET, SCREEN_RENAME, SCREEN_STAFF_ROLL };
@@ -1405,6 +1405,12 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
                 Hold(t);
             MPNet_Log("orre vm: floorLink %u entry %u", ARG(0).u, ARG(1).u);
         }
+        else if (Orre_Train(ARG(0).u))
+        {
+            t->wait = W_TRAIN;
+            if (!t->holds)
+                Hold(t);
+        }
         else if (ARG(0).u == ROOM_STAFF_ROLL)   // (the story's last scene: orre_credits.c)
             SeqScreen(t, SCREEN_STAFF_ROLL);
         else if (ARG(0).u)
@@ -1934,6 +1940,15 @@ static void Poll(struct Thread *t)
         break;
     case W_THING:
         if (!O3D_ThingPlaying(t->thing))
+            t->wait = W_NONE;
+        break;
+    case W_TRAIN:   // (in the train: its room again, come in from the ride's last)
+        if (Orre_TrainFrom() == 0)
+            break;
+        sLastRoom = Orre_TrainFrom();
+        if (O3D_RoomEntry(sRoom, 0, &sWarpMap, &sWarpX, &sWarpY))
+            sLinked = TRUE, sLinkEntry = 0, t->wait = W_SCREEN, t->screen = SCREEN_WARP, t->screenOpen = FALSE;
+        else
             t->wait = W_NONE;
         break;
     case W_CAM_MOVE:

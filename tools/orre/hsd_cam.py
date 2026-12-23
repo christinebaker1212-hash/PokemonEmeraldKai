@@ -8,6 +8,7 @@ field of view, frame by frame. For looking at a shot; the game reads the same by
 Track types: an eye's / target's WObj 5 6 7 (x y z); the CObj's own 10 the field of view (degrees, vertical).
 """
 import os
+import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -43,6 +44,68 @@ def load(data):
     etr, e2 = tracks(f, f.u32(f.u32(ca + 4))) if ca and f.u32(ca + 4) else ({}, 0.0)
     ttr, e3 = tracks(f, f.u32(f.u32(ca + 8))) if ca and f.u32(ca + 8) else ({}, 0.0)
     return base, ctr, etr, ttr, max(end, e2, e3)
+
+
+def extract(data):
+    """The camera of a scene file (a room's .map with its shot inside: the train's rides, 0xRRRR1800) as a file of its
+    own, as the .cam shots are: what the game reads of it (src/orre/o3d_cam.c O3D_CamPlay), nothing else"""
+    f = hsd.HsdFile(data, decode_textures=False)
+    out = bytearray(4)
+
+    def put(b):
+        while len(out) % 4:
+            out.append(0)
+        at_ = len(out)
+        out.extend(b)
+        return at_
+
+    def raw(p, n):
+        return bytearray(f.d[f.base + p:f.base + p + n])
+
+    def ptr(b, o, v):
+        b[o:o + 4] = struct.pack('>I', v)
+
+    def aobj(a):
+        if not a:
+            return 0
+        chain, fo = [], f.u32(a + 8)
+        while fo:
+            chain.append(fo)
+            fo = f.u32(fo)
+        nxt = 0
+        for fo in reversed(chain):
+            b = raw(fo, 0x14)
+            ptr(b, 0x10, put(raw(f.u32(fo + 0x10), f.u32(fo + 4))))
+            ptr(b, 0, nxt)
+            nxt = put(b)
+        b = raw(a, 0x10)
+        ptr(b, 8, nxt), ptr(b, 0xC, 0)
+        return put(b)
+
+    def wobj(w):
+        b = raw(w, 0x14)
+        ptr(b, 0, 0), ptr(b, 0x10, 0)
+        return put(b)
+
+    cset = f.u32(f.roots['scene_data'] + 4)
+    cobj, anims = f.u32(cset), f.u32(cset + 4)
+    ca = f.u32(anims) if anims else 0
+    c = raw(cobj, 0x34)
+    ptr(c, 0, 0), ptr(c, 0x24, 0)
+    ptr(c, 0x18, wobj(f.u32(cobj + 0x18))), ptr(c, 0x1C, wobj(f.u32(cobj + 0x1C)))
+    c = put(c)
+    top = 0
+    if ca:
+        one = [aobj(f.u32(ca))]
+        for o in (4, 8):
+            w = f.u32(ca + o)
+            one.append(put(struct.pack('>2I', aobj(f.u32(w)), 0)) if w else 0)
+        top = put(struct.pack('>2I', put(struct.pack('>3I', *one)), 0))
+    scene = put(struct.pack('>4I', 0, put(struct.pack('>2I', c, top)), 0, 0))
+    put(b'')
+    root = struct.pack('>2I', scene, 0) + b'scene_data\0\0'
+    head = struct.pack('>8I', 0x20 + len(out) + len(root), len(out), 0, 1, 0, 0, 0, 0)
+    return head + bytes(out) + root
 
 
 def at(base, ctr, etr, ttr, frame):

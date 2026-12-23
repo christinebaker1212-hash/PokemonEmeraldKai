@@ -28,8 +28,8 @@ walk can make are not ticked here until a walk with plain key presses (no planne
   the first Shadow Pokémon) was the one found; any room opening with a scene was at risk.
 - **No story trainer's Shadow Pokémon was Shadow in battle** (1.189.6): its record was dropped as the battle began.
 - **RUI never called out a Shadow Pokémon** (1.189.6): not built. Now Colosseum's lines (0x7729 / 0x772A in battle
-  17, else 0x7717 until flag 0x9A0, then 0x770A). Open: she says it each battle, Colosseum the first time each
-  Shadow Pokémon is ever seen; "Why don't you have any POKé BALLS" (0x772B) isn't in.
+  17, else 0x7717 until flag 0x9A0, then 0x770A). Since 2026-12-23 once per Shadow Pokémon ever, as Colosseum, with
+  "Why don't you have any POKé BALLS" (0x772B).
 - **Twelve English lines were dropped as Japanese** (1.189.7): they hold the wave dash of a sung line ("Oh, thirty
   long years of cranking gears ～♪"): PYRITE's windmill man (20496, 20535, 23271, 23272), 20991, TERL's 21148, the
   KIDS GRID song 23383 and five no script names outright. Kai's font has no note: the tail is "…".
@@ -90,7 +90,7 @@ Read from the disc's scripts (tools/orre/gsvm.py), not from a run: the user test
 
 | Area | Rooms | Script commands | Found |
 |---|---|---|---|
-| OUTSKIRT STAND | S1_out, S1_shop_1F | all run or deliberately quiet (21 quiet: sounds' details, look-at, map objects' animations, mail) | the diner's TV scene walked out of during the fade (fixed, above) |
+| OUTSKIRT STAND | S1_out, S1_shop_1F | all run or deliberately quiet (21 quiet: sounds' details, look-at; map objects' animations and mail run since 2026-12-23) | the diner's TV scene walked out of during the fade (fixed, above) |
 | PHENAC CITY | M1_* (13 rooms) | all run or quiet but the e-Reader room's and the PC basement's link commands (closed: the hardware's, Kai's co-op) | town POKeMON's cries (scriptSetPokemonNakigoe) were silent and fadeEffectGetRandom gave 0 every time, in every area (1.190.12); open: what peopleSetFlagsByIndex's bits 2 / 16 / 32 / 1792 do (quiet now) |
 
 ## What the walking tests did not prove
@@ -129,24 +129,30 @@ These were built from the disc and the decomp and compiled; no ORRE run was made
 
 ## Script commands the game doesn't run yet
 
-Used by room scripts and not converted (the rest are run or deliberately quiet: sounds' details, model
-animations, lights, the P★DA):
+Used by room scripts and not converted (the rest are run or deliberately quiet: sounds' details, people's skeletal
+animations, lights):
 
 | Native | Where | What it is | Plan |
 |---|---|---|---|
-| 241 preReliveDisplayHokoraParticle | M3_shrine_1F | the RELIC STONE's particles before a purification | an effect |
 | 203-207 DNA samples | the labs, PYRITE, REALGAM | the e-Reader's DNA samples (Japan's game) | closed: not in the English game |
 | 200, 201, 202, 207, 212, 213, 215, 220 | M1_carde_1, D1_labo_B1 | the e-Reader room, the GBA link | closed: the hardware's |
 | 128, 198, 235 | M1_pc_B1 | trading / battling over the GBA link, its save menu | closed: Kai's own co-op |
 | 16, 20, 21, 23, 24, 26, 27, 240 | menu scripts | Colosseum's own menus | Kai's menus |
 
+## Built 2026-12-23 (each looked at in pictures unless it says otherwise)
+
+- The opening with its cast, the arrival at the OUTSKIRT STAND by bike, the bike ride between places.
+- What scripts move: lifts, the UFO, HO-OH, EVICE's helicopter, machines, the train between THE UNDER and the LAB (its
+  ride went to a room that isn't a map, so the story stopped there: found and fixed).
+- The finale: NASCOUR's and EVICE's battles, the helicopter, HO-OH, the staff roll, the story's "over" flag.
+- The P★DA's e-mail (scenes waited for mails that never came), the world map's leaving script (the same).
+- People wandering, turning and walking their rounds; the RELIC STONE's shimmer (241).
+- RUI's call once per Shadow Pokémon ever; 0x772B.
+- A closed message no longer stays over the next shot.
+
 ## Still to do for parity
 
-1. Walk every town with plain key presses, each way a player would go; add a scenario per place found cut.
-2. The story walk to the end (the SNAGEM HIDEOUT, REALGAM TOWER), reading every scene's lines against the pack.
-3. Every Shadow Pokémon's battle reached in the story (the audit proves each can be built; the walk must meet them).
-4. RUI's call once per Shadow Pokémon ever, as Colosseum; 0x772B.
-5. The natives in the table above.
-6. The opening's people (its scene rooms show no one).
-7. The TVs' pictures move in Colosseum (the programme's model animates); here each is a still (1.189.9:
+1. The user walks the story (ORRE's tests are the user's); every place found cut, blocked or wrong goes here.
+2. The TVs' pictures move in Colosseum (the programme's model animates); here each is a still (1.189.9:
    tools/orre/tv.py draws them as the pack is built; o3d.c O3D_TvSet, orre_vm.c natives 171 / 211).
+3. The P★DA's own screen (SNAG LIST, STRATEGY MEMO, mail sorting): a mock-up for the user first.

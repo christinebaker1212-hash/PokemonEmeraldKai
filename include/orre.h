@@ -105,6 +105,8 @@ void Orre_Npc_SetDisp(u32 index, bool8 show);
 void Orre_Npc_SetShown(u32 index, bool8 show);
 // A picture of 8x8 tiles (4bpp) as BGR555 pixels, bit 15 the drawn ones (src/orre/orre_ride.c)
 void Orre_TilePic(u16 *out, const u8 *gfx, u32 w, u32 h, const u16 *pal, bool8 flip);
+bool8 Orre_Train(u16 room);       // the train's rides between THE UNDER and the LAB (src/orre/orre_opening.c)
+u16 Orre_TrainFrom(void);
 void Orre_HeroOnBike(u32 thing);   // the player's look on Colosseum's bike (src/orre/orre_opening.c)
 void Orre_Npc_SetPosition(u32 group, u32 index, float x, float y, float z);
 void Orre_Npc_HeroOffRide(void);

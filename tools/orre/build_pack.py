@@ -50,6 +50,7 @@ import hsd  # noqa: E402
 import grid  # noqa: E402
 import maps as orre_maps  # noqa: E402
 import hsd_anim  # noqa: E402
+import hsd_cam  # noqa: E402
 
 VERSION = 2
 DATA_TYPES = ("msg", "col", "scd", "flr", "cam", "rel", "dat", "snd", "samp")
@@ -525,6 +526,13 @@ def build(src, out):
         p = os.path.join(src, arc, "_ids.txt")
         if os.path.exists(p):
             ids += ["%s %s/%s" % (l.split()[0], arc, l.split()[1]) for l in open(p).read().split("\n") if l.strip()]
+    # the train's rides: rooms with their shot in the .map itself (0xRRRR1800), as shots of their own
+    for arc in ("M4_subway_B3_ev_1", "M4_subway_B3_ev_2", "D1_garage_B2_2_ev_1", "D1_garage_B2_2_ev_2"):
+        p, res = os.path.join(src, arc, arc + ".map"), [i for i in ids if i.endswith("/%s.map" % arc)]
+        if os.path.exists(p) and res:
+            data = hsd_cam.extract(open(p, "rb").read())
+            files.append(("%s/ride.cam" % arc, data, zlib.compress(data, 9)))
+            ids.append("%s1800 %s/ride.cam" % (res[0][:4], arc))
     if ids:
         data = ("\n".join(ids) + "\n").encode()
         files.append(("index/ids.txt", data, zlib.compress(data, 9)))

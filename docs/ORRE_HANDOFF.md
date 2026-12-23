@@ -36,7 +36,7 @@ rules, and what each tool does. This file is where things stand, what a new sess
   field; A on a place travels to Colosseum's entry 0 of its room (all nine are in the game). Only the OUTSKIRT STAND shows until Colosseum's story flags are set: nothing sets them yet but
   `mp orreflag N` (src/orre/orre_story.c: below, "Story flags"). Tests: scenarios `orre_worldmap`, `orre_worldmap_pan`.
   It fills Kai's screen (the user, 2026-11-07: "fit the map to the screen, use zooms and panning"): below, "Drawn".
-  No travel scene yet: the user's plan for it is below ("The bike ride").
+  The travel scene is built: below, "The bike ride".
 
 ## Resources
 - **The disc** (the user's, 2026-11-04): Pokemon Colosseum (USA), GC6E01, an RVZ inside a zip:
@@ -88,7 +88,8 @@ The road to the end, agreed with the user 2026-11-07 (their answers: ORRE_DECISI
 11. Shadow Pokémon's open items (SHADOW_POKEMON.md "Still open"). 12. Music (alongside 4). 13. The bike ride.
 14. MT. BATTLE and REALGAM TOWER's post-game, their rewards. 15. Kai's systems (POKéDEX, the card's star,
    achievements, the P★DA as ORRE's device, the download screen). 16. A full playthrough test, then a release.
-The older notes per part:
+**All sixteen are built (2026-12-23)**; what is still open is in "Left open" at the end of this file. The older notes per
+part:
 0. **Shadow Pokémon come before the story** (the user, 2026-11-07): their design and the user's decisions are in
    `docs/SHADOW_POKEMON.md`; its open questions are settled with the user as each part is built. Built: the data, the
    gauge, battles, HYPER MODE / CALL, the aura, snagging, purification, the battle confinement (SHADOW_POKEMON.md
@@ -303,10 +304,9 @@ The older notes per part:
   special Orre_VmTalk starts the talk script with Colosseum's arguments (1, index, 0, 0) as the scene holding the
   field, then the hold loop.
 - Logs: "orre npcs: room R, N people, M shown", "N shown at X,Y", "N walks K steps to X,Y", "N walked to X,Y".
-- **Not yet**: the people's move scripts (+ 0x10: wandering, set-up per person), the record's move types (2 wander,
-  3...), look-at-the-player while near (flag 0x20: a sprite would turn as the player passes), animations (51), the
-  floor's other objects (floorInitPeople: treasure and props), POKeMON and props as objects, more than Kai's 16
-  objects on a map at once (a room has up to 48 people: those past the limit don't show).
+- **Wandering, rounds and looks (2026-12-23)**: the record's move types (stand, wander, turn about, walk a round), the
+  move scripts (+ 0x10) and the head turned to a point and back run as Colosseum's (orre_npcs.c); 128 objects a map.
+- **Not drawn**: the characters' own animations (51): a sprite's frames stand in.
 - Scenario orre_scene_willie: WILLIE shown by his scene, walking in and stopping two steps south of the player (the
   test puts the player at 25,28, where Colosseum's hero stands for it), the battle, then the room's set-up showing him
   at his place and A in front of him running his talk script (0x0100000D: 20790).
@@ -475,7 +475,8 @@ The older notes per part:
   scissor, the eye's WObjDesc + 0x18, the target's + 0x1C (WObjDesc: class name, f32 x y z), roll + 0x20, up + 0x24,
   near + 0x28, far + 0x2C, fov + 0x30 (vertical, degrees). CameraAnim: its AObjDesc (tracks 9 roll in radians, 10 the
   field of view, 11 / 12 near / far), the eye's WObjAnim, the target's (each an AObjDesc first: tracks 5 6 7 x y z;
-  4, rare: a path, not read yet). FObj keys as hsd_anim.py decodes them (little-endian values). 60 frames a second.
+  4, rare: a path, not read yet). FObj keys as hsd_anim.py decodes them (little-endian values). **30 key frames a second** (HSD advances
+  every animation, camera and door half a frame a picture; this file said 60 before 2026-12-23).
 - **In ORRE's engine** (its own code, never SINNOH's): O3D_CamPlay / PlayId / Stop / Done; while a shot plays,
   o3d.c ShotView looks through it (Colosseum's units into the map's world: (x - x0, y, z - z0) * 16 / tile, the
   picture's centre the screen's, the vertical field of view over 160 lines); people stand where their tiles project.
@@ -511,8 +512,11 @@ The older notes per part:
   landing at the OUTSKIRT STAND without the SNAG MACHINE while ORRE's story is on (data/maps/Orre_OutskirtStand/
   scripts.inc: ON_TRANSITION Orre_OpeningNeeded, ON_FRAME Orre_EventScript_Opening; Kai's glue, no words: the
   opening has none). Tests that start after it set MOEMON_ORRE_NO_OPENING=1. Scenario orre_opening.
-- **Not yet**: the characters (the hero as the player's look, GONZAP, the peons, the bike: their models' root paths
-  from opening_characters_NN.dat as sprites), the explosion's map-object animations and particles.
+- **Its cast (2026-12-23)**: tools/orre/cast.py takes each character's root path out of opening_characters_NN.dat into
+  the data pack; people are cards (O3D_CardFrame: the player as they look, GONZAP, the peons, as field sprites at
+  Colosseum's height, feet on the path), UMBREON, SKARMORY and the bike Colosseum's models, the walls, gate, blasts and
+  smoke as each scene has them (o3d_cast.inc.c). After the last shot the player rides up to the OUTSKIRT STAND by bike
+  (orre_opening.c's arrival; flag 2808 once seen). A save that already has the SNAG MACHINE doesn't replay it.
 
 ## The story runs (2026-11-08: toward a finishable ORRE)
 - **More natives** (orre_vm.c): 95 floorLink / 125 floorLinkWithSE (a script's room change: o3d.c O3D_RoomEntry finds
@@ -528,7 +532,7 @@ The older notes per part:
   the field holds it until then (Colosseum's hero only moves when the main loop calls heroMoveMain).
 - **Quiet natives** (sQuiet: what they return, nothing shown yet): sounds and music (until it's converted), the
   scene's own camera moves (40 / 41 / 140 / 141 / 127 / 170...), models' animations, lights, people's internal flags
-  and walking speed, story gates (118: left open), doors and elevators (the maps' links), mail, the TV.
+  and walking speed, story gates (118: left open), doors and elevators (the maps' links); mail and what scripts move run since 2026-12-23.
 - **The leave script**: the floor record's + 0x38 runs as the player warps out (Orre_Vm_Warped): the diner's sets 988.
 - **Touch spots**: gen_checks.py also writes sOrreRoomTouches (28: floor events of kind 2 but the doors' and
   elevators' shared scripts 5 / 6 / 12; the trigger slot + 0x2C, ids at + 0x32); stepping onto a new tile inside
@@ -552,7 +556,7 @@ The older notes per part:
   the course (back to its reception, room 75); 223 save and quit, 236 / 239 POKé COUPONS: quiet (Kai saves any time;
   the coupon counters aren't open yet). Quiet too: 225 (the party noted for a challenge), 246 (the save's continue
   point). Built 2026-12-23: 84-87, 17 / 208 / 34, the treasures, POKé COUPONS (ORRE_PARITY "What lives outside the
-  scripts"). Closed: the e-Reader's DNA samples (203-207, Japan's), the GBA link (200-220), the P★DA and pocket menus (Kai's own).
+  scripts"). Closed: the e-Reader's DNA samples (203-207, Japan's), the GBA link (200-220), the pocket menus (Kai's own; the P★DA's e-mail is built).
 - **Props**: a room's "people" without a character model (RUI's sack in PHENAC, the hunters' truck, POKéMON with no
   sprite yet) are placed unseen (an invisible object), so they block and can be examined: PHENAC's story needs the
   sack examined (its talk script, function 33, arms the main loop's scene).
@@ -571,10 +575,8 @@ The older notes per part:
   hunters, the sack, RUI, the MAYOR, the STADIUM's entry) and into PYRITE TOWN, 100+ story flags set by Colosseum's own
   scenes. Colosseum's flag order isn't play order (PHENAC STADIUM's registration, 2487, waits for PYRITE's 2464), hence
   the passes. Next: let the chain finish all passes, then fix each first story step it can't set, room by room, to
-  the end (REALGAM TOWER's last battle, D4_tower_2F: fieldStartEncount 427 / 560, flag 2540, then the ending), and
-  check the ending (Colosseum's staff roll is its C code: not converted). MT. BATTLE (optional in Colosseum) has its
-  rest stops; its challenge menu room (917) isn't converted. The opening's characters (the hero, GONZAP, the peons, the
-  bike) and its explosion aren't drawn yet.
+  the end (REALGAM TOWER's last battle, D4_tower_2F: fieldStartEncount 427 / 560, flag 2540, then the ending).
+  Since 2026-12-23 the ending, MT. BATTLE's course and the opening's cast are built (below).
 
 - **The walk-only run (1.182.0)**: tools/orre/gen_story_tests.py walk_chain writes orre_story_walk (committed; hours
   long, run it on its own): no warps and no scripts started by the test, only what a player does. The harness's
@@ -722,11 +724,60 @@ All from the game's own tables, read from the pack's data (the decomp names them
   (rerun it after gen_maps.py); check_tests.py checks their logs. `gridview.py --room UNPACKED ROOM out.png` draws a
   room's grid with its entries and links.
 
-## The bike ride (the travel scene: the user's plan, 2026-11-07, for later)
-A custom version of the SS TIDAL's porthole scene (src/field_special_scene.c Task_HandlePorthole /
-ShowSSTidalWhileSailing): the bike's graphics in the ship's place, against the background of Colosseum's original
-ride (move_demo.map, the per-place cameras cam_move_demo_01-15 and speeds of lbl_3_data_270), moving with the SS
-TIDAL scene's animation. Not Colosseum's 3D ride itself.
+## The bike ride (the travel scene: src/orre/orre_ride.c, tools/orre/ride.py; 2026-12-23)
+The user's plan (2026-11-07): the SS TIDAL's porthole scene with Colosseum's bike in the ship's place, over the desert
+of its own rides (move_demo.map). Shown once a place is chosen on the world map (worldmap.c WM_RIDE), from
+"ride/scene.bin" in the data pack (a pack without it: straight to the place). The player rides as they look on the
+field, RUI in the sidecar while she's along, else the POKéMON walking with the player, or their first. It faces the way
+the place lies and lasts as long as Colosseum's; A, B or START ends it.
+**The world map is Colosseum's room 910**: its script on leaving runs, which sets the flags the labs, PYRITE's guild,
+SNAGEM's hideout and the OUTSKIRT STAND wait for (cancelling the map runs no leaving script); rooms see 910 as where the
+player came from; floorGetNextFloorID in a leaving script is the room gone to. Its song and choosing sound play.
+
+## What scenes move (o3d_cast.inc.c, tools/orre/cast.py; 2026-12-23)
+- Everything a script moves is a "thing": THING_SET + a model set of the room shown (a train, a lift, a machine: natives
+  114-117), THING_MODEL + a moving model (the UFO, EVICE's helicopter, HO-OH, the bike), THING_OPEN + one a script opened
+  (112: a path, or a model). Riders (68 / 70 / 168) go with the thing's joint; their object follows it and gets off at
+  the next place a script puts them. The landing may be a tile the grid calls a wall (orre_npcs.c sHeroOffRide).
+- Things run at Colosseum's 30 frames a second. Resource ids: 0xRRRR10NN = model set NN of room file RRRR; 0xXXXX0400 a
+  .dat model; 0xRRRR1800 a camera shot.
+- **The train between THE UNDER and the LAB**: floorLink to rooms 138-141 is a ride, not a place (orre_opening.c
+  Orre_Train: two shots each way, the player a card in the car), after which the train's own room (61) is entered
+  again and its script puts the player at the other end (flag 1104: 1 = THE UNDER's end). Those four rooms keep their
+  shot inside the .map: build_pack.py writes it out as "<room>/ride.cam" (hsd_cam.py extract).
+- A touch spot under the player after a scene moved them waits until they've left it (orre_npcs.c sHeroByScene).
+- A message whose script closes it leaves the screen (orre_vm.c sBoxUp / HideMessage): Kai's field box counts as hidden
+  once its words are printed, so it used to stay over wordless shots.
+
+## The P★DA's e-mail (src/orre/orre_mail.c, tools/orre/mail.py; 2026-12-23)
+START > P★DA in ORRE. Rooms' scripts send mail (native 173, by number), the shared bank's function 21 the rest as the
+player reaches a town. Reading one the first time sets its story flag (several scenes wait for it: EAGUN's call, THE
+UNDER's challenges, SNAGEM's holdouts), tells of Shadow POKéMON and starts the TV news it names. 32 mails and three
+photos, Colosseum's own words by message id; the mailbox is each player's, in the Shadow POKéMON's sidecar. Saves from
+before get the mails they missed. Only the game's standard windows: a real P★DA screen (mail, SNAG LIST, STRATEGY MEMO)
+needs a mock-up the user approves first.
+
+## The ending (src/orre/orre_credits.c; 2026-12-23)
+D4_casino_colo's last scene links to room 927, a movie in Colosseum (staffroll.thp). Kai draws it itself: eight cards,
+the staff scrolling with POKéMON beside them, five more cards, under song 0x4C9, at the movie's times. Then what the
+movie's end does: flag 0x478 (the story over), RUI beside the player, the OUTSKIRT STAND's diner (room 2, entry 1), the
+save asked for (orre_vm.c Orre_VmEnded). START skips it.
+
+## MT. BATTLE, coupons, items, treasures (2026-12-23)
+- MT. BATTLE's course is Colosseum's Battle Mode run for POKé COUPONS; the COUPON EXCHANGE is shop.c MP_Shop_Coupons.
+- Colosseum's own items are Kai items 891-920 (tools/orre/gen_items.py, orre_items.c): the BAG shows the story's only in
+  ORRE (their record is a flag each); chests, sparkles and EIN's FILES orre_treasure.c.
+
+## Kai's systems in ORRE (2026-12-23)
+- An achievements tab of its own (17); the TRAINER CARD's three stars: the story over, 48 snagged, 48 purified.
+- The POKéDEX's WHERE names ORRE for its Shadow POKéMON. The Shadow aura on the map is orre_field_aura.c (a sprite
+  behind the POKéMON), Shadow POKéMON in the A-Life orre_shadow_life.c (SHADOW_POKEMON.md decision 8).
+
+## Left open
+- The TVs' pictures are stills (Colosseum's move). The P★DA's own screen (above). In co-op RUI follows on the leader's
+  screen only as each game shows her own.
+- The user tests ORRE; what was looked at here was single pictures of new scenes (the opening, the arrival, the finale,
+  the UFO, the train), never a walk through the story.
 
 ## Fixes of 1.190.16 (the user's playthrough, 2026-11-11)
 

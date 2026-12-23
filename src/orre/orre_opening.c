@@ -18,6 +18,7 @@
 #include "event_data.h"
 #include "orre.h"
 #include "orre_people.h"
+#include "orre_sound.h"
 #include "event_object_movement.h"
 #include "field_player_avatar.h"
 #include "sprite.h"
@@ -358,4 +359,110 @@ void Orre_OpeningNeeded(void)
 {
     gSpecialVar_Result = Orre_Vm_ScriptsOn() && !Orre_Flag(ORRE_FLAG_SNAG_MACHINE)
                       && !getenv("MOEMON_ORRE_NO_OPENING");   // (tests that start after it)
+}
+
+// ---- the train between THE UNDER's subway and the LAB's garage. Its rides are rooms of their own (138-141: no floor,
+// a shot of the train going and one of it coming in, each a script that waits for both and links to the next:
+// M4_subway_B3_ev_1 and the others' last function), shown here as the opening's rooms are. The SUBWAY KEY's
+// floorLink(138) found no map before, and the train never left
+
+static const struct
+{
+    u16 room, sound, next;
+    const char *file;
+    u32 train, shot;
+} sTrain[] = {
+    {138, 1216, 141, "M4_subway_B3_ev_1", 0x10851001, 0x10851800},
+    {141, 1217, 0, "D1_garage_B2_2_ev_2", 0x10831001, 0x10831800},
+    {140, 1216, 139, "D1_garage_B2_2_ev_1", 0x10841001, 0x10841800},
+    {139, 1217, 0, "M4_subway_B3_ev_2", 0x10861001, 0x10861800},
+};
+
+enum { TR_BLACK, TR_ROOM, TR_PLAY, TR_NEXT, TR_DONE };
+static u8 sTrainAt;
+static bool8 sTraining;
+
+static bool8 TrainRoom(void)
+{
+    u32 train;
+    O3D_ThingsClear();
+    if (!O3D_SceneRoom(sTrain[sTrainAt].file) || !O3D_CamPlayId(sTrain[sTrainAt].shot, 0.0f, FALSE))
+        return FALSE;
+    O3D_CamSetKeep(TRUE);
+    train = O3D_SetThing(sTrain[sTrainAt].train);
+    O3D_ThingPlay(train, 0, 0.0f, FALSE);
+    if (CardPics())
+        O3D_Card(0, sCardPics, train, 12, sHeight[W_HERO], 0.0f, 0.0f, 0.0f);   // (std070: the hero on its joint 12)
+    OrreSound_Play(sTrain[sTrainAt].sound, 127, TRUE);
+    MPNet_Log("orre train: room %u (%s)", sTrain[sTrainAt].room, sTrain[sTrainAt].file);
+    return TRUE;
+}
+
+static void Task_OrreTrain(u8 taskId)
+{
+    s16 *data = gTasks[taskId].data;
+    if (gPaletteFade.active)
+        return;
+    switch (tState)
+    {
+    case TR_BLACK:
+        BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
+        tState = TR_ROOM;
+        break;
+    case TR_ROOM:
+        if (TrainRoom())
+        {
+            BeginNormalPaletteFade(PALETTES_ALL, 0, 16, 0, RGB_BLACK);
+            tState = TR_PLAY;
+        }
+        else
+            tState = TR_NEXT;   // (an older pack without it: the train is there all the same)
+        break;
+    case TR_PLAY:
+        if (!O3D_CamDone() || O3D_ThingPlaying(O3D_SetThing(sTrain[sTrainAt].train)))
+            break;
+        BeginNormalPaletteFade(PALETTES_ALL, 0, 0, 16, RGB_BLACK);
+        tState = TR_NEXT;
+        break;
+    case TR_NEXT:
+        tState = TR_DONE;
+        if (sTrain[sTrainAt].next)
+        {
+            u32 i;
+            for (i = 0; i < ARRAY_COUNT(sTrain); i++)
+                if (sTrain[i].room == sTrain[sTrainAt].next)
+                    break;
+            sTrainAt = i, tState = TR_ROOM;
+        }
+        break;
+    case TR_DONE:
+        O3D_CamSetKeep(FALSE);
+        O3D_CamStop();
+        O3D_SceneRoom(NULL);
+        CardsEnd();
+        sTraining = FALSE;
+        DestroyTask(taskId);
+        break;
+    }
+}
+
+// floorLink(ROOM) to one of the train's rides: it plays; FALSE: not one
+bool8 Orre_Train(u16 room)
+{
+    u32 i;
+    for (i = 0; i < ARRAY_COUNT(sTrain); i++)
+        if (sTrain[i].room == room)
+        {
+            sTrainAt = i, sTraining = TRUE;
+            gTasks[CreateTask(Task_OrreTrain, 80)].tState = TR_BLACK;
+            return TRUE;
+        }
+    return FALSE;
+}
+
+// The ride is still on (0), or the room the train came in by, the picture still black: floorGetPrevFloorID's answer
+// for the train's own scripts, which put the player at that end
+u16 Orre_TrainFrom(void)
+{
+    return sTraining ? 0 : sTrain[sTrainAt].room;
 }
