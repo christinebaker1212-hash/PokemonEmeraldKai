@@ -6514,6 +6514,11 @@ void MP_TestCommand(const char *cmd, const char *arg)
     }
     else if (strcmp(cmd, "orremail") == 0)   // orremail N|all|open : the P·DA's e-mail (src/orre/orre_mail.c)
         Orre_Mail_Debug(arg);
+    else if (strcmp(cmd, "orreroll") == 0)   // orreroll : the story's end, from the staff roll on (src/orre/orre_credits.c)
+    {
+        void Orre_VmStaffRoll(void);
+        Orre_VmStaffRoll();
+    }
     else if (strcmp(cmd, "orreride") == 0)
     {
         // orreride east|west [PLACE] : the bike ride between ORRE's places, on any map (src/orre/orre_ride.c)

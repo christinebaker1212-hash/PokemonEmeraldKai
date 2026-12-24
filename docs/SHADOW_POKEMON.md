@@ -104,9 +104,8 @@ Colosseum does it (from the decomp and the disc), how that maps onto Kai, and wh
   each, with RUI along: ORRE_FLAG_RUI_FOLLOWS): Colosseum's battle 17 (TRUDLY in the Mayor's house, the first)
   0x7729 then 0x772A; else 0x7717 until flag 0x9A0, then 0x770A (the decomp's fight_range_exact_8022DCB8.c; it
   says them the first time ever each is seen (its record's 0xD1): here each battle). Scenario orre_first_shadow
-  (the Mayor's house scene, FOLLY, TRUDLY, RUI's call, the snag). Not yet: RUI's "Why don't you have any POKé
-  BALLS" (0x772B) in that first battle, Colosseum's own ball-shake lines (0x7710-0x7712, 0x7718) in ORRE, co-op
-  (first snag wins: decision 4).
+  (the Mayor's house scene, FOLLY, TRUDLY, RUI's call, the snag). Built 2026-12-23: RUI's "Why don't you
+  have any POKé BALLS" (0x772B), her call once per Shadow Pokémon ever, the ball-shake lines (0x7720, 0x7718-0x771A).
 - **S5, purification at the RELIC STONE** (2026-11-07): the special Orre_RelicStone (waitstate; party_menu.c) opens the
   party menu; a Shadow Pokémon whose heart is open (level 6) is purified as reliveCeremonyAll does: its record goes (its
   own moves show again, its own colours), friendship up 70, the NATIONAL RIBBON, Colosseum's words (M3_shrine_1F_rl.msg

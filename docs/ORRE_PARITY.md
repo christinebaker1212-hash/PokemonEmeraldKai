@@ -141,8 +141,8 @@ animations, lights):
 
 ## Built 2026-12-23 and 24
 Looked at in pictures: the opening and the arrival, the train both ways, lifts (a scripted one, the SHADOW LAB's both
-ways), PYRITE's and AGATE's opening scenes, every room standing still with its new materials. Built but not seen
-running: people wandering, the RELIC STONE's shimmer, the ending's last step (the save asked for).
+ways), PYRITE's and AGATE's opening scenes, every room standing still with its new materials, someone wandering in PHENAC's POKéMON CENTER, the RELIC STONE's shimmer.
+The ending too, from the staff roll to the diner and the save (`mp orrestory 1144`, `mp orreroll`).
 
 
 - The opening with its cast, the arrival at the OUTSKIRT STAND by bike, the bike ride between places.

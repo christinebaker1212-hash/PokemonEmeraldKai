@@ -1310,7 +1310,7 @@ static void LogPatchCursor(void)
 {
     char name[16];
     PatchLineName(MP_PatchNotes_Get(sSetup.patchLine[sSetup.patchCursor].first)->version, name, sizeof(name));
-    MPNet_Log("patch notes: cursor on %s", name);   // (tests find a line by name)
+    MPNet_Log("patch notes: cursor on %s;", name);   // (tests find a line by name)
 }
 
 static void HandlePatches(void)
