@@ -385,6 +385,21 @@ bool8 Orre_IsTrainer(u16 trainerId)
 }
 
 // The class's name of TRAINER_ORRE_A / _B (Colosseum's: RIDER, CIPHER PEON...)
+// A Colosseum trainer's kind and name (the P·DA's Snag List)
+bool8 Orre_ColoTrainerName(u16 trainer, u8 *kind, u8 *name, u32 size)
+{
+    const u8 *t = Rec(TRAINERS, TRAINER_COUNT, TRAINER_SIZE, trainer), *k;
+    if (t == NULL)
+        return FALSE;
+    k = Rec(KINDS, KIND_COUNT, KIND_SIZE, Be16(t + 2));
+    TextInto(name, Be32(t + 8), size);
+    if (k != NULL)
+        TextInto(kind, Be32(k + 4), size);
+    else
+        kind[0] = EOS;
+    return TRUE;
+}
+
 const u8 *Orre_ClassName(u16 trainerId)
 {
     return sClassName[trainerId == TRAINER_ORRE_B];

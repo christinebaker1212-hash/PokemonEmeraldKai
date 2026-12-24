@@ -7621,6 +7621,8 @@ u16 PlayerGenderToFrontTrainerPicId(u8 playerGender)
 void HandleSetPokedexFlag(u16 nationalNum, u8 caseId, u32 personality)
 {
     u8 getFlagCaseId = (caseId == FLAG_SET_SEEN) ? FLAG_GET_SEEN : FLAG_GET_CAUGHT;
+    void Orre_Pda_Met(u16 species);
+    Orre_Pda_Met(NationalPokedexNumToSpecies(nationalNum));   // Moemon Kai: ORRE's Strategy Memo (met there: orre_pda.c)
     if (NationalPokedexNumToSpecies(nationalNum) == SPECIES_UNOWN)
     {
         void Sinnoh_UnownSeen(u32 personality);

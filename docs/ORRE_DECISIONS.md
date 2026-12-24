@@ -191,9 +191,10 @@ Colosseum's collision. Test: scenario `orre_outskirt_stand` (needs orre/ from ma
 - The download screen in the game when ORRE's packs are missing (as the DANCE machine's StateNoSongs), shown where a
   player first travels to ORRE. The packs are 78 MB zipped.
 
-## The P★DA's own screen (asked for 2026-12-24; mock-ups only, waiting for the user's word)
+## The P★DA's own screen (mock-ups approved 2026-12-24, "Build the PDA as drawn"; built in 1.224.0)
 
 `docs/orre/pda_mockups/` (sheet.png: all nine; drawn by tools/orre/pda_mockups.py). Pages, places and words are
 Colosseum's: its menu tables in main.dol (menuDataBios 0x71-0x77, 0x2B-0x3F, 0x96-0x9F), its art and pda_menu.msg. The
 main menu (Snag List, Strategy Memo, e-mail, the owner), the mailbox (Sort, Alert Tone), a mail and its picture, the SNAG
-LIST and one Shadow POKéMON's page, the STRATEGY MEMO, its data page and SEARCH. Nothing is built until it's approved.
+LIST and one Shadow POKéMON's page, the STRATEGY MEMO, its data page and SEARCH. Built as drawn: src/orre/orre_pda.c
+(ORRE_HANDOFF "The P★DA's screen"). The mailbox's Subject column is 7 pixels wider than drawn so that every subject fits.

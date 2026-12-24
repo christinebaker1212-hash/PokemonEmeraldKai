@@ -574,7 +574,7 @@ HSD's own rules, from the decomp's src/hsd (tobj.c, mobj.c, state.c); before thi
   the course (back to its reception, room 75); 223 save and quit, 236 / 239 POKé COUPONS: quiet (Kai saves any time;
   the coupon counters aren't open yet). Quiet too: 225 (the party noted for a challenge), 246 (the save's continue
   point). Built 2026-12-23: 84-87, 17 / 208 / 34, the treasures, POKé COUPONS (ORRE_PARITY "What lives outside the
-  scripts"). Closed: the e-Reader's DNA samples (203-207, Japan's), the GBA link (200-220), the pocket menus (Kai's own; the P★DA's e-mail is built).
+  scripts"). Closed: the e-Reader's DNA samples (203-207, Japan's), the GBA link (200-220), the pocket menus (Kai's own; the P★DA is built).
 - **Props**: a room's "people" without a character model (RUI's sack in PHENAC, the hunters' truck, POKéMON with no
   sprite yet) are placed unseen (an invisible object), so they block and can be examined: PHENAC's story needs the
   sack examined (its talk script, function 33, arms the main loop's scene).
@@ -775,8 +775,22 @@ START > P★DA in ORRE. Rooms' scripts send mail (native 173, by number), the sh
 player reaches a town. Reading one the first time sets its story flag (several scenes wait for it: EAGUN's call, THE
 UNDER's challenges, SNAGEM's holdouts), tells of Shadow POKéMON and starts the TV news it names. 32 mails and three
 photos, Colosseum's own words by message id; the mailbox is each player's, in the Shadow POKéMON's sidecar. Saves from
-before get the mails they missed. Only the game's standard windows: a real P★DA screen (mail, SNAG LIST, STRATEGY MEMO)
-needs a mock-up the user approves first.
+before get the mails they missed. Its screen is the P★DA's (next).
+
+## The P★DA's screen (src/orre/orre_pda.c, include/orre_pda.h; 2026-12-24)
+START > P★DA: the main menu with the owner's panel, the mailbox (Sort, Alert Tone), a mail and its picture, the Snag List
+and one Shadow POKéMON's page, the Strategy Memo, its data page and Search: the approved mock-ups' places and colours
+(docs/orre/pda_mockups/), drawn piece by piece into one full-colour picture (gMpBgPictureLine), every frame. Words are
+Colosseum's (0x36B0-0x3720) in the game's own glyphs; the main.dol rules behind each page are at the file's top. What to know:
+- **Snag List**: every Shadow POKéMON met or heard of, in the order it became known; what is shown of it (nothing, its
+  name, its trainer) and the line about where come from common_rel's list (.data + 0x144F10). Yellow = news, until read.
+- **Strategy Memo**: on the menu once EARL has given it (flag 1008); every POKéMON met in ORRE (HandleSetPokedexFlag, and
+  the party as the P★DA opens). One's data is "?????" until EARL next brings the P★DA up to date (native 189, at each
+  visit; it returns whether there was news: his next words depend on it).
+- What it keeps (tone, sort, places, order, the memo) is a chunk "PDA1" after the mail in "<save>.orre"; a save without it
+  starts from the Shadow POKéMON already met, their first places by sFirstPlace.
+- Pictures: `mp shadow known ID 1|2|3 [PLACE]`, `mp shadow memo [SPECIES]`, `mp orremail all`, `mp orremail open`
+  (scenario orre_pda).
 
 ## The ending (src/orre/orre_credits.c; 2026-12-23)
 D4_casino_colo's last scene links to room 927, a movie in Colosseum (staffroll.thp). Kai draws it itself: eight cards,
@@ -795,7 +809,7 @@ save asked for (orre_vm.c Orre_VmEnded). START skips it.
   behind the POKéMON), Shadow POKéMON in the A-Life orre_shadow_life.c (SHADOW_POKEMON.md decision 8).
 
 ## Left open
-- The TVs' pictures are stills (Colosseum's move). The P★DA's own screen (above). In co-op RUI follows on the leader's
+- The TVs' pictures are stills (Colosseum's move). In co-op RUI follows on the leader's
   screen only as each game shows her own.
 - The user tests ORRE; what was looked at here was single pictures of new scenes (the opening, the arrival, the finale,
   the UFO, the train), never a walk through the story.

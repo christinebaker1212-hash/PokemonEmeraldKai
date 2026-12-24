@@ -48,6 +48,7 @@
 #include "money.h"
 #include "pokemon.h"
 #include "orre_shadow.h"
+#include "orre_pda.h"
 #include "overworld.h"
 #include "fieldmap.h"
 #include "map_name_popup.h"
@@ -489,7 +490,7 @@ static const struct { u16 n; u8 ret; } sQuiet[] = {
     {178, 1}, {190, 0}, {191, 0}, {193, 1}, {244, 0}, {231, 0},
     {63, 0}, {64, 0}, {76, 0}, {77, 0}, {151, 0}, {155, 1},
     {161, 0}, {162, 0}, {136, 0}, {144, 0},
-    {111, 0}, {49, 0}, {189, 0},
+    {111, 0}, {49, 0},
     {196, 0},
     {225, 0}, {246, 0},   // (the party noted for a challenge's check; the save's continue point: Kai's save)
 };
@@ -1606,6 +1607,7 @@ static u32 Native(struct Thread *t, u32 n, const V *a, s32 count)
             Orre_StoneShimmer();
         return 0;
     case 173: Orre_Mail_Send(ARG(0).u); return 0;   // mailMainSendByScrpt
+    case 189: return Orre_Pda_MemoData();         // scriptSetMemoFlag
     case 243: Orre_Shadow_SetState(ARG(0).u, ARG(1).u); return 0;   // std243_shadowPokemonSetState
     case 236: return Orre_CourseRun();   // the coupons earned on this run, and in its last area
     case 239: return Orre_CourseEarned((Orre_FlagValue(FLAG_COURSE_WINS) + 1) / 10);

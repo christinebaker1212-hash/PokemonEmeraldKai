@@ -19,6 +19,7 @@
 #include "pokemon.h"
 #include "orre.h"
 #include "orre_shadow.h"
+#include "orre_pda.h"
 #include "orre_shadow_life.h"
 #include "mp_garden.h"
 #include "mp_region.h"
@@ -92,6 +93,7 @@ struct OrreMet
 #define MAX_MET 200
 #define MAIL_MAGIC 0x3149414D   // "MAI1": the P·DA's mailbox (orre_mail.c), 32 bytes after its count
 #define MET_MAGIC 0x3154454D   // "MET1"
+#define PDA_MAGIC 0x31414450   // "PDA1": what the P·DA keeps (orre_pda.c), its size after it
 static struct OrreMet sMet[MAX_MET];
 static u16 sMetCount;
 
@@ -154,6 +156,8 @@ static void MetFlag(u8 id, u8 flag)
     struct OrreMet *m = Met(id, TRUE);
     if (m == NULL)
         return;
+    if ((m->flags | flag) != m->flags && (flag & (MET_SEEN | MET_SNAGGED | MET_PURIFIED)))
+        Orre_Pda_ShadowKnown(id);
     m->flags |= flag;
     ToStory(m);
 }
@@ -176,6 +180,18 @@ u8 Orre_Shadow_CountOf(u8 what)
     return n;
 }
 
+// (the P·DA's Snag List)
+bool8 Orre_Shadow_Known(u8 id, u8 *flags, bool8 *who, u32 *personality)
+{
+    struct OrreMet *m = Met(id, FALSE);
+    if (m == NULL)
+        return FALSE;
+    *flags = (m->flags & MET_SNAGGED ? 1 : 0) | (m->flags & MET_PURIFIED ? 2 : 0) | (m->flags & MET_SEEN ? 4 : 0);
+    *who = (m->flags & MET_KNOWN) != 0;
+    *personality = m->personality;
+    return TRUE;
+}
+
 bool8 Orre_Shadow_IsSnagged(u8 id)
 {
     struct OrreMet *m = Met(id, FALSE);
@@ -190,7 +206,11 @@ void Orre_Shadow_SetState(u8 id, u8 value)
     if (data->flags[0])
         Orre_SetFlag(data->flags[0], TRUE);
     if (data->flags[5])
+    {
+        if (Orre_FlagValue(data->flags[5]) != value)
+            Orre_Pda_ShadowKnown(id);
         Orre_SetFlagValue(data->flags[5], value);
+    }
 }
 
 // ... as it was last set (darkPokemonGetFlag1C)
@@ -738,6 +758,7 @@ bool8 Orre_Shadow_MakeModernEnemy(struct Pokemon *mon, u16 key, u8 level, u16 ga
     i = first + (h >> 16) % sOrreShadowsModernCount[pick - 4];
     if (!MP_Gen_Allowed(sOrreShadowsModern[i].species) || Orre_Shadow_IsSnagged(sOrreShadowsModern[i].id))
         return FALSE;
+    Orre_Pda_ShadowTrainer(sOrreShadowsModern[i].id, key);
     return MakeEnemyAt(mon, sOrreShadowsModern[i].id, level, gauge);
 }
 
@@ -869,6 +890,7 @@ bool8 Orre_Shadow_AuraCall(u8 battler)
         return FALSE;
     r->flags |= REC_CALLED;
     MetFlag(r->id, MET_SEEN);
+    Orre_Pda_ShadowAt(r->id);
     {
         // (she points each one out once, the first time it's ever met)
         struct OrreMet *m = Met(r->id, TRUE);
@@ -947,6 +969,8 @@ static u8 Snagged(void)
             sRecs[i].otId = GetMonData(mon, MON_DATA_OT_ID);
             MPNet_Log("shadow: Shadow %u snagged (%s)", sRecs[i].id, toParty ? "party" : "PC");
             MetFlag(sRecs[i].id, MET_SEEN | MET_SNAGGED);
+            Orre_Pda_ShadowAt(sRecs[i].id);
+            Orre_Pda_Met(species);
             {
                 // (its "snagged" story flag, as Colosseum's battle sets it (the Shadow table's + 0x12): the story asks it
                 // after the battle. PHENAC's MAKUHITA, 0x84E: without it TRUDLY said it was knocked out, the user 2026-11-11)
@@ -1127,6 +1151,7 @@ void Orre_Shadow_Reset(void)
     memset(sRecs, 0, sizeof(sRecs));
     sMetCount = 0;
     Orre_Mail_Load(NULL, 0, FALSE);
+    Orre_Pda_Load(NULL, 0);
     Orre_StoryReset();
 }
 
@@ -1136,6 +1161,8 @@ static bool8 LoadFrom(const char *path)
     u32 head[4], size;
     u8 *flags = Orre_StoryState(&size);
     bool8 ok;
+    u8 *pdaData = NULL;
+    u32 pdaSize = 0;
     if (f == NULL)
         return FALSE;
     ok = fread(head, sizeof(head), 1, f) == 1 && head[0] == ORRE_MAGIC && head[3] <= MAX_RECS
@@ -1161,13 +1188,28 @@ static bool8 LoadFrom(const char *path)
         {
             u8 box[32];
             sMetCount = tail[1];
-            if (fread(tail, sizeof(tail), 1, f) == 1 && tail[0] == MAIL_MAGIC && fread(box, sizeof(box), 1, f) == 1)
-                Orre_Mail_Load(box, tail[1], TRUE);
+            while (fread(tail, sizeof(tail), 1, f) == 1)   // (the mailbox isn't there until it has been worked out)
+            {
+                if (tail[0] == MAIL_MAGIC && fread(box, sizeof(box), 1, f) == 1)
+                    Orre_Mail_Load(box, tail[1], TRUE);
+                else if (tail[0] == PDA_MAGIC && tail[1] <= 0x10000)
+                {
+                    u8 *pda = malloc(tail[1] + 1);
+                    if (pda != NULL && fread(pda, 1, tail[1], f) == tail[1])
+                        pdaSize = tail[1], pdaData = pda;
+                    else
+                        free(pda);
+                    break;
+                }
+                else
+                    break;
+            }
         }
     }
     fclose(f);
     if (!ok)
     {
+        free(pdaData);
         Orre_Shadow_Reset();
         return FALSE;
     }
@@ -1183,6 +1225,8 @@ static bool8 LoadFrom(const char *path)
         for (i = 0; i < sRecCount; i++)
             sRecs[i].battle = 0xFFFFFFFF;   // (a battle number of the run that wrote it)
     }
+    Orre_Pda_Load(pdaData, pdaSize);   // (last: what was worked out above is no news to it)
+    free(pdaData);
     return TRUE;
 }
 
@@ -1238,6 +1282,13 @@ void Orre_Shadow_WriteSidecar(void)
             AwFile_Write(box, sizeof(box), 1, f);
         }
     }
+    {
+        u32 pdaSize;
+        const void *pda = Orre_Pda_State(&pdaSize);
+        head[0] = PDA_MAGIC, head[1] = pdaSize;
+        AwFile_Write(head, sizeof(head[0]) * 2, 1, f);
+        AwFile_Write(pda, pdaSize, 1, f);
+    }
     AwFile_Close(f);
 }
 
@@ -1254,6 +1305,23 @@ void Orre_Shadow_Debug(const char *arg)
         printf("[test] shadow make %d %d: %d\n", slot, a, Orre_Shadow_Make(mon, a));
     else if (strcmp(cmd, "drop") == 0)   // drop SLOT SOURCE [STRENGTH]
         Orre_Shadow_Drop(mon, a, b);
+    else if (strcmp(cmd, "known") == 0)   // known ID 1|2|3 [PLACE]: for the P·DA: met / snagged / purified (at ORRE's PLACE)
+    {
+        struct Pokemon foe;
+        ZeroMonData(&foe);
+        if (MakeEnemyAt(&foe, slot, 0, 0))   // (who it is)
+        {
+            MetFlag(slot, MET_SEEN | (a > 1 ? MET_SNAGGED : 0) | (a > 2 ? MET_PURIFIED : 0));
+            Orre_Pda_DebugPlace(slot, b);
+        }
+        return;
+    }
+    else if (strcmp(cmd, "memo") == 0)   // memo [SPECIES]: the P·DA told every POKéMON's data (EARL's upgrade), SPECIES met first
+    {
+        Orre_Pda_Met(slot);
+        Orre_Pda_MemoData();
+        return;
+    }
     else if (strcmp(cmd, "steps") == 0)   // steps N: N steps taken
         for (a = 0; a < slot; a++)
             Orre_Shadow_Step();

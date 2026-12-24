@@ -6,32 +6,26 @@
 //
 // The mails and their photos: "mail/..." in ORRE's data pack (tools/orre/mail.py), their words Colosseum's own by
 // message id. The mailbox is kept in the Shadow POKéMON's sidecar (orre_shadow.c), each player's own, as the story is.
-// START > P·DA in ORRE: the list in the game's own list window, newest first, one not read yet in red; a mail's words
-// in the field's message box, a photo in a window over it.
+// START > P·DA in ORRE: its own screen (orre_pda.c).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "global.h"
-#include "bg.h"
 #include "event_data.h"
-#include "field_message_box.h"
-#include "list_menu.h"
+#include "field_screen_effect.h"
+#include "field_weather.h"
 #include "main.h"
-#include "malloc.h"
 #include "map_name_popup.h"
-#include "menu.h"
+#include "overworld.h"
 #include "palette.h"
 #include "script.h"
-#include "sound.h"
+#include "start_menu.h"
 #include "string_util.h"
-#include "strings.h"
 #include "task.h"
-#include "text.h"
-#include "window.h"
-#include "constants/songs.h"
 #include "mp.h"
 #include "orre.h"
 #include "orre_data.h"
+#include "orre_pda.h"
 #include "orre_shadow.h"
 #include "orre_sound.h"
 #include "o3d.h"
@@ -44,17 +38,13 @@ void MPNet_Log(const char *fmt, ...);
 #define RECORD (12 + 2 * MAX_SHADOWS)
 #define READ 0x80               // (a mailbox entry: the mail's number, and whether it has been read)
 
-#define MSG_CANCEL 14001
-#define MSG_TITLE 14003         // ("{PLAYER}'s e-mail")
 #define MSG_RECEIVED 20849      // ("The P·DA received an e-mail!")
-#define SOUND_BELL 13           // (Alert Tone "Bell 1", the P·DA's first)
 #define RING_AT 30              // frames after it's sent, so a room's own music and wind have started
 #define RING_FOR 150
 
 #define PHOTO_W 16
 #define PHOTO_H 12
 #define PHOTO_PALS 3
-#define PHOTO_PAL 10            // (ORRE's rooms are drawn by its own engine: the maps' palettes are free there)
 #define PHOTO_SIZE (PHOTO_PALS * 32 + PHOTO_W * PHOTO_H * (1 + 32))
 
 static u8 *sData;
@@ -65,15 +55,6 @@ static u8 sBox[MAX_MAILS];      // the mailbox, oldest first
 static u8 sBoxCount;
 static bool8 sBoxKnown;         // it was in the save (or has been worked out: Catch up)
 static u16 sRing;               // counting up: a mail has just come
-
-static struct
-{
-    struct ListMenuItem rows[MAX_MAILS + 1];
-    u8 listWindow, titleWindow, photoWindow, listTask, mail;
-    u16 scroll, row;
-    u16 oldPals[PHOTO_PALS * 16];
-    u8 *photo;
-} *sM;
 
 static u32 U16(const u8 *p) { return p[0] | p[1] << 8; }
 
@@ -161,7 +142,7 @@ u8 Orre_Mail_Unread(void)
 // Every frame on ORRE's maps: the P·DA rings for new mail, the wind it was heard over coming back after it
 void Orre_Mail_Frame(void)
 {
-    static u32 sWind, sWindVolume;
+    static u32 sWind, sWindVolume, sTone;
     static u16 sMap;
     u16 map = gSaveBlock1Ptr->location.mapGroup << 8 | gSaveBlock1Ptr->location.mapNum;
     CatchUp();
@@ -171,13 +152,14 @@ void Orre_Mail_Frame(void)
     {
         sMap = map;
         sWind = OrreSound_Ambient(&sWindVolume);
-        OrreSound_Play(SOUND_BELL, 127, FALSE);
+        sTone = Orre_Pda_Tone();
+        OrreSound_Play(sTone, 127, FALSE);
         MP_Toast(Orre_Text(MSG_RECEIVED));
     }
     if (++sRing > RING_AT + RING_FOR)
     {
         sRing = 0;
-        if (sMap == map && sWind != 0 && sWind != SOUND_BELL)
+        if (sMap == map && sWind != 0 && sWind != sTone)
             OrreSound_Play(sWind, sWindVolume, FALSE);
     }
 }
@@ -222,161 +204,72 @@ void Orre_Mail_Load(const u8 *in, u32 count, bool8 known)
     sRing = 0;
 }
 
-// ---- the screen
+// ---- for the P·DA's screen (orre_pda.c)
 
-static const u8 sTextRead[3] = {TEXT_COLOR_TRANSPARENT, TEXT_COLOR_DARK_GRAY, TEXT_COLOR_LIGHT_GRAY};
-static const u8 sTextNew[3] = {TEXT_COLOR_TRANSPARENT, TEXT_COLOR_RED, TEXT_COLOR_LIGHT_RED};
-static const u8 sTextNone[] = _("");
-
-#define LIST_W 28
-#define SUBJECT_X 124
-
-static void PrintRow(u8 windowId, u32 id, u8 y)   // (the sender, the subject)
+u32 Orre_Mail_Rows(struct OrreMailRow *out, u32 max)
 {
-    const u8 *m, *colors;
-    if (id >= sBoxCount || (m = Mail(sBox[id] & ~READ)) == NULL)
-        return;
-    colors = sBox[id] & READ ? sTextRead : sTextNew;
-    AddTextPrinterParameterized4(windowId, FONT_NARROW, 8, y, 0, 0, colors, TEXT_SKIP_DRAW, Orre_Text(SENDER(m)));
-    AddTextPrinterParameterized4(windowId, FONT_NARROW, SUBJECT_X, y, 0, 0, colors, TEXT_SKIP_DRAW,
-                                 Orre_Text(SUBJECT(m)));
-}
-
-static void OpenList(void)
-{
-    struct ListMenuTemplate t = {0};
-    struct WindowTemplate title = CreateWindowTemplate(0, 1, 1, 13, 2, 0xF, 0x164);
-    struct WindowTemplate w = CreateWindowTemplate(0, 1, 5, LIST_W, 12, 0xF, 0x14);
-    u32 i;
-    for (i = 0; i < sBoxCount; i++)   // (the newest first)
+    u32 i, n = 0;
+    CatchUp();
+    for (i = 0; i < sBoxCount && n < max; i++)
     {
-        sM->rows[i].name = sTextNone;
-        sM->rows[i].id = sBoxCount - 1 - i;
+        const u8 *m = Mail(sBox[i] & ~READ);
+        if (m == NULL)
+            continue;
+        out[n].sender = SENDER(m), out[n].subject = SUBJECT(m), out[n].words = WORDS(m);
+        out[n].photo = PHOTO(m), out[n].slot = i, out[n].read = (sBox[i] & READ) != 0;
+        n++;
     }
-    sM->rows[i].name = Orre_Text(MSG_CANCEL);
-    sM->rows[i].id = LIST_CANCEL;
-    sM->titleWindow = AddWindow(&title);
-    SetStandardWindowBorderStyle(sM->titleWindow, FALSE);
-    StringExpandPlaceholders(gStringVar4, Orre_Text(MSG_TITLE));
-    AddTextPrinterParameterized(sM->titleWindow, FONT_NORMAL, gStringVar4, 0, 1, TEXT_SKIP_DRAW, NULL);
-    CopyWindowToVram(sM->titleWindow, COPYWIN_FULL);
-    sM->listWindow = AddWindow(&w);
-    SetStandardWindowBorderStyle(sM->listWindow, FALSE);
-    t.items = sM->rows;
-    t.itemPrintFunc = PrintRow;
-    t.totalItems = sBoxCount + 1;
-    t.maxShowed = min(sBoxCount + 1, 6);
-    t.windowId = sM->listWindow;
-    t.item_X = 8;
-    t.upText_Y = 1;
-    t.cursorPal = 2;
-    t.fillValue = 1;
-    t.cursorShadowPal = 3;
-    t.scrollMultiple = LIST_MULTIPLE_SCROLL_DPAD;
-    t.fontId = FONT_NARROW;
-    t.cursorKind = CURSOR_BLACK_ARROW;
-    sM->listTask = ListMenuInit(&t, sM->scroll, sM->row);
-    CopyWindowToVram(sM->listWindow, COPYWIN_FULL);
-    ScheduleBgCopyTilemapToVram(0);
+    return n;
 }
 
-static void CloseList(void)
+void Orre_Mail_Read(u8 slot)
 {
-    DestroyListMenuTask(sM->listTask, &sM->scroll, &sM->row);
-    ClearStdWindowAndFrameToTransparent(sM->listWindow, TRUE);
-    RemoveWindow(sM->listWindow);
-    ClearStdWindowAndFrameToTransparent(sM->titleWindow, TRUE);
-    RemoveWindow(sM->titleWindow);
+    if (slot < sBoxCount)
+        MarkRead(slot);
 }
 
-static void OpenPhoto(u32 number)
+bool8 Orre_Mail_Photo(u8 number, u16 *out)
 {
-    struct WindowTemplate w = CreateWindowTemplate(0, (30 - PHOTO_W) / 2, 1, PHOTO_W, PHOTO_H, PHOTO_PAL, 0x14);
     char name[24];
-    u32 size = 0, i;
+    u32 size = 0, i, x, y;
+    u8 *photo;
     snprintf(name, sizeof(name), "mail/photo%u.bin", number);
-    sM->photo = OrreData_Read(name, &size);
-    if (sM->photo == NULL || size < PHOTO_SIZE)
+    photo = OrreData_Read(name, &size);
+    if (photo == NULL || size < PHOTO_SIZE)
     {
-        free(sM->photo);
-        sM->photo = NULL;
-        return;
+        free(photo);
+        return FALSE;
     }
-    memcpy(sM->oldPals, &gPlttBufferUnfaded[BG_PLTT_ID(PHOTO_PAL)], sizeof(sM->oldPals));
-    LoadPalette(sM->photo, BG_PLTT_ID(PHOTO_PAL), PHOTO_PALS * 32);
-    sM->photoWindow = AddWindow(&w);
-    SetStandardWindowBorderStyle(sM->photoWindow, FALSE);
-    CopyToWindowPixelBuffer(sM->photoWindow, sM->photo + PHOTO_PALS * 32 + PHOTO_W * PHOTO_H,
-                            PHOTO_W * PHOTO_H * 32, 0);
-    for (i = 0; i < PHOTO_W * PHOTO_H; i++)   // (each tile in its own palette)
-        PutWindowRectTilemapOverridePalette(sM->photoWindow, i % PHOTO_W, i / PHOTO_W, 1, 1,
-                                            PHOTO_PAL + sM->photo[PHOTO_PALS * 32 + i]);
-    CopyWindowToVram(sM->photoWindow, COPYWIN_GFX);
-    CopyBgTilemapBufferToVram(0);
-}
-
-static void ClosePhoto(void)
-{
-    if (sM->photo == NULL)
-        return;
-    ClearStdWindowAndFrameToTransparent(sM->photoWindow, TRUE);
-    RemoveWindow(sM->photoWindow);
-    LoadPalette(sM->oldPals, BG_PLTT_ID(PHOTO_PAL), sizeof(sM->oldPals));
-    free(sM->photo);
-    sM->photo = NULL;
-}
-
-#define tState data[0]
-
-static void Task_Mail(u8 taskId)
-{
-    s16 *data = gTasks[taskId].data;
-    const u8 *m;
-    s32 input;
-    switch (tState)
+    for (i = 0; i < PHOTO_W * PHOTO_H; i++)
     {
-    case 0:
-        input = ListMenu_ProcessInput(sM->listTask);
-        if (input == LIST_NOTHING_CHOSEN)
-            break;
-        PlaySE(SE_SELECT);
-        CloseList();
-        if (input == LIST_CANCEL || input >= sBoxCount)
-        {
-            FREE_AND_SET_NULL(sM);
-            DestroyTask(taskId);
-            ScriptContext_Enable();
-            break;
-        }
-        m = Mail(sBox[input] & ~READ);
-        if (PHOTO(m) != 0)
-            OpenPhoto(PHOTO(m));
-        StringExpandPlaceholders(gStringVar4, Orre_Text(WORDS(m)));
-        ShowFieldMessage(gStringVar4);
-        MarkRead(input);
-        tState = 1;
-        break;
-    case 1:
-        if (!IsFieldMessageBoxHidden() || !JOY_NEW(A_BUTTON | B_BUTTON))
-            break;
-        PlaySE(SE_SELECT);
-        HideFieldMessageBox();
-        ClosePhoto();
-        OpenList();
-        MPNet_Log("orre mail: back to the list");
-        tState = 0;
-        break;
+        const u8 *tile = photo + PHOTO_PALS * 32 + PHOTO_W * PHOTO_H + i * 32;
+        const u8 *pal = photo + min(photo[PHOTO_PALS * 32 + i], PHOTO_PALS - 1) * 32;
+        for (y = 0; y < 8; y++)
+            for (x = 0; x < 8; x++)
+            {
+                u32 c = (tile[y * 4 + x / 2] >> ((x & 1) * 4)) & 0xF;
+                out[(i / PHOTO_W * 8 + y) * PHOTO_W * 8 + i % PHOTO_W * 8 + x] = 0x8000 | U16(pal + 2 * c);
+            }
     }
+    free(photo);
+    return TRUE;
 }
 
-// (special; the script waits) the mailbox over the field
+static void Task_OpenPda(u8 taskId)
+{
+    if (gPaletteFade.active)
+        return;
+    DestroyTask(taskId);
+    CleanupOverworldWindowsAndTilemaps();
+    Orre_Pda_Open(CB2_ReturnToFieldContinueScript);
+}
+
+// (special; the script waits) the P·DA from a script
 void Orre_Mail_Open(void)
 {
-    CatchUp();
     HideMapNamePopUpWindow();
-    sM = AllocZeroed(sizeof(*sM));
-    OpenList();
-    CreateTask(Task_Mail, 8);
+    FadeScreen(FADE_TO_BLACK, 0);
+    CreateTask(Task_OpenPda, 8);
 }
 
 // START > P·DA: ORRE's device, there from the first (Colosseum's hero has it already)
@@ -392,8 +285,7 @@ void Orre_Mail_Debug(const char *arg)
     u32 i;
     if (strcmp(arg, "open") == 0)
     {
-        if (sM == NULL)
-            ScriptContext_SetupScript(Orre_EventScript_Pda);
+        ScriptContext_SetupScript(Orre_EventScript_Pda);
     }
     else if (strcmp(arg, "all") == 0)
         for (i = 0; i < MAX_MAILS; i++)

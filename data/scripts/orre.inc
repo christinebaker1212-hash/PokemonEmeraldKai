@@ -72,7 +72,7 @@ Orre_EventScript_VmStaffRoll:
 	waitstate
 	end
 
-Orre_EventScript_Pda::   @ (START > P·DA: src/orre/orre_mail.c)
+Orre_EventScript_Pda::   @ (`mp orremail open`: the P·DA from a script, src/orre/orre_pda.c)
 	lockall
 	special Orre_Mail_Open
 	waitstate

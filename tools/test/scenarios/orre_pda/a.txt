@@ -1,0 +1,77 @@
+pressuntil A field 5000
+wait 60
+mp shadow known 1 3 3
+mp shadow known 2 2 2
+mp shadow known 5 2 6
+mp shadow known 6 3
+mp shadow known 7 1
+mp shadow known 8 2
+mp shadow known 40 2
+mp shadow known 57 1
+mp shadow known 104 2 10
+mp orreflag 1008 1
+mp orremail all
+mp shadow memo
+wait 10
+mp orremail open
+wait 60
+shot main
+press A 2
+wait 8
+wait 4
+shot snag
+press A 2
+wait 8
+shot snagged
+press B 2
+wait 8
+press B 2
+wait 8
+press DOWN 2
+wait 8
+press A 2
+wait 8
+wait 4
+press DOWN 2
+wait 8
+press DOWN 2
+wait 8
+press DOWN 2
+wait 8
+shot memo
+press A 2
+wait 8
+shot data
+press DOWN 2
+wait 8
+shot view
+press DOWN 2
+wait 8
+shot size
+press B 2
+wait 8
+press SELECT 2
+wait 8
+shot search
+press B 2
+wait 8
+press B 2
+wait 8
+press DOWN 2
+wait 8
+press A 2
+wait 8
+wait 4
+press DOWN 2
+wait 8
+press DOWN 2
+wait 8
+press A 2
+wait 8
+shot mail
+press A 2
+wait 8
+press A 2
+wait 8
+shot photo
+quit

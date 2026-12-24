@@ -1,0 +1,7 @@
+# The P★DA's screen (src/orre/orre_pda.c): its pages, to look at beside docs/orre/pda_mockups/. Needs ORRE's packs.
+MODE=1
+TMO=300
+WARP=45,0,33,40
+ENV_A="MOEMON_DEBUG_PARTY=196:30,197:30 MOEMON_ORRE_NO_OPENING=1"
+EXPECT_A=("[test] orremail open")
+UNEXPECT_A=("[crash]")

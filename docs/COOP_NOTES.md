@@ -9249,7 +9249,8 @@ Everything per part is in docs/ORRE_HANDOFF.md (this is only where to look):
   take their time are coroutines in src/orre/orre_seq.inc.c; the opening, the arrival and the train src/orre/orre_opening.c.
 - **The bike ride** between places: src/orre/orre_ride.c, tools/orre/ride.py. The world map is Colosseum's room 910: its
   leaving script sets story flags, so never skip it.
-- **The P★DA's e-mail**: src/orre/orre_mail.c (START > P★DA in ORRE), tools/orre/mail.py.
+- **The P★DA's e-mail**: src/orre/orre_mail.c (START > P★DA in ORRE), tools/orre/mail.py; its screen, the Snag List and
+  the Strategy Memo (1.224.0): src/orre/orre_pda.c.
 - **The ending and staff roll**: src/orre/orre_credits.c; story over = flag 0x478.
 - **MT. BATTLE's course and POKé COUPONS**: orre_seq.inc.c SeqCourse*, shop.c MP_Shop_Coupons.
 - **Colosseum's own items** (Kai items 891-920) and chests: src/orre/orre_items.c, orre_treasure.c, tools/orre/gen_items.py.

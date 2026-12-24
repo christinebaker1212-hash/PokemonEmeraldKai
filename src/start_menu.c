@@ -810,14 +810,19 @@ static bool8 StartMenuPokegearCallback(void)
     return FALSE;
 }
 
-// Moemon Kai: the P·DA's e-mail over the field once the menu is closed (src/orre/orre_mail.c)
+// Moemon Kai: ORRE's P·DA (src/orre/orre_pda.c)
 static bool8 StartMenuPdaCallback(void)
 {
-    extern const u8 Orre_EventScript_Pda[];
-    RemoveExtraStartMenuWindows();
-    HideStartMenu();
-    ScriptContext_SetupScript(Orre_EventScript_Pda);
-    return TRUE;
+    void CB2_Orre_Pda(void);
+    if (!gPaletteFade.active)
+    {
+        PlayRainStoppingSoundEffect();
+        RemoveExtraStartMenuWindows();
+        CleanupOverworldWindowsAndTilemaps();
+        SetMainCallback2(CB2_Orre_Pda);
+        return TRUE;
+    }
+    return FALSE;
 }
 
 // Moemon Kai: the C-GEAR over the field once the menu is closed (src/unova/u3d_screen.c)

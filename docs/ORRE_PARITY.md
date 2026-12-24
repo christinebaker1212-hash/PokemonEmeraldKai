@@ -162,4 +162,4 @@ The ending too, from the staff roll to the diner and the save (`mp orrestory 114
 1. The user walks the story (ORRE's tests are the user's); every place found cut, blocked or wrong goes here.
 2. The TVs' pictures move in Colosseum (the programme's model animates); here each is a still (1.189.9:
    tools/orre/tv.py draws them as the pack is built; o3d.c O3D_TvSet, orre_vm.c natives 171 / 211).
-3. The P★DA's own screen (SNAG LIST, STRATEGY MEMO, mail sorting): a mock-up for the user first.
+3. (Done, 1.224.0: the P★DA's own screen, src/orre/orre_pda.c.)
