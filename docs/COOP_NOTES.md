@@ -9241,3 +9241,18 @@ the game, for finding the cause. `mp bgmstop` pauses it by hand; scenario music_
   (battle_anim_throw.c gMpSafariRockSpriteTemplate, B_ANIM_MP_SAFARI_ROCK) and the MUD (gMpSafariMudSpriteTemplate,
   B_ANIM_MP_SAFARI_MUD), then FireRed's anger marks; BAIT is the POKéBLOCK throw. Lines through STRINGID_MP_SAFARI / _2.
   Scenarios safari_kanto, safari_johto, safari_sinnoh, safari_hoenn.
+
+## ORRE, finished (1.223.0)
+Everything per part is in docs/ORRE_HANDOFF.md (this is only where to look):
+- **Materials, blending, colour strength**: "Colosseum's materials" (tools/orre/hsd.py, build_pack.py, src/orre/o3d.c).
+- **What scenes move** (lifts, trains, the UFO, HO-OH, the bike): src/orre/o3d_cast.inc.c, tools/orre/cast.py; scenes that
+  take their time are coroutines in src/orre/orre_seq.inc.c; the opening, the arrival and the train src/orre/orre_opening.c.
+- **The bike ride** between places: src/orre/orre_ride.c, tools/orre/ride.py. The world map is Colosseum's room 910: its
+  leaving script sets story flags, so never skip it.
+- **The P★DA's e-mail**: src/orre/orre_mail.c (START > P★DA in ORRE), tools/orre/mail.py.
+- **The ending and staff roll**: src/orre/orre_credits.c; story over = flag 0x478.
+- **MT. BATTLE's course and POKé COUPONS**: orre_seq.inc.c SeqCourse*, shop.c MP_Shop_Coupons.
+- **Colosseum's own items** (Kai items 891-920) and chests: src/orre/orre_items.c, orre_treasure.c, tools/orre/gen_items.py.
+- **Shadow POKéMON on the map and in the A-Life**: src/orre/orre_field_aura.c, orre_shadow_life.c.
+- **Achievements** (tab 17) and the TRAINER CARD's three stars: the story over, 48 snagged, 48 purified.
+- ORRE's tests are the user's: here only pictures of new things.

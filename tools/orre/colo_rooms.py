@@ -259,10 +259,11 @@ def rooms(unpacked):
         kind, col, room, opened, lock = struct.unpack_from(">BxxhHHH", data, DOORS + i * DOOR_SIZE + 7)
         open_anim = struct.unpack_from(">b", data, DOORS + i * DOOR_SIZE)[0]
         res = struct.unpack_from(">I", data, DOORS + i * DOOR_SIZE + 0x14)[0]
-        if room in out and (col >= 0 or opened or lock):
-            # (the touch triggers that open it: the shared script's door mode 0 with this door's number)
+        if room in out and (col >= 0 or opened or lock or (res and open_anim >= 0)):
+            # (the touch triggers that open it: the shared script's door mode 0 with this door's number; a lift's
+            # (kind 2) are what rides it, the shared script 6)
             cols = [e[1] for e in out[room].events
-                    if e[0] == TOUCH and e[2] == 0x05960000 + FN_DOOR and e[3][0] == i]
+                    if e[0] == TOUCH and e[2] == 0x05960000 + (FN_ELEVATOR if kind == 2 else FN_DOOR) and e[3][0] == i]
             out[room].doors.append((i, col, opened, lock, kind, bool(cols), res, open_anim, cols))
     for r in out.values():
         _links(unpacked, r, out)

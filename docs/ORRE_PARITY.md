@@ -139,7 +139,11 @@ animations, lights):
 | 128, 198, 235 | M1_pc_B1 | trading / battling over the GBA link, its save menu | closed: Kai's own co-op |
 | 16, 20, 21, 23, 24, 26, 27, 240 | menu scripts | Colosseum's own menus | Kai's menus |
 
-## Built 2026-12-23 (each looked at in pictures unless it says otherwise)
+## Built 2026-12-23 and 24
+Looked at in pictures: the opening and the arrival, the train both ways, lifts (a scripted one, the SHADOW LAB's both
+ways), PYRITE's and AGATE's opening scenes, every room standing still with its new materials. Built but not seen
+running: people wandering, the RELIC STONE's shimmer, the ending's last step (the save asked for).
+
 
 - The opening with its cast, the arrival at the OUTSKIRT STAND by bike, the bike ride between places.
 - What scripts move: lifts, the UFO, HO-OH, EVICE's helicopter, machines, the train between THE UNDER and the LAB (its
@@ -149,6 +153,9 @@ animations, lights):
 - People wandering, turning and walking their rounds; the RELIC STONE's shimmer (241).
 - RUI's call once per Shadow Pokémon ever; 0x772B.
 - A closed message no longer stays over the next shot.
+- Colosseum's materials: texture layers, reflections, tints, moving colours, added and glass-like light, its own colour
+  strength (rooms were washed out; AGATE's water was grey, the casino's floor plain).
+- Every lift's doors stand shut and open for the player (they opened and shut without end).
 
 ## Still to do for parity
 

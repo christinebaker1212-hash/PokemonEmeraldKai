@@ -167,8 +167,8 @@ Colosseum's collision. Test: scenario `orre_outskirt_stand` (needs orre/ from ma
   (`_out`) show the name on arrival. `mp mapname` prints a map's section and name.
 - **Engine** (src/orre/o3d.c): ORRE's maps (src/orre/orre_maps.h) read at first visit (MapLoad: the grid as the
   field's blocks and ground heights, the meshes in Colosseum's units * 16 / tile; textures decoded by src/orre/gx_tex.c,
-  the same as gxtex.py: tools/orre/test_gxtex.sh, and halved to at most 256; vertex colours doubled, as GX's TEV does
-  with baked lighting; both faces drawn; the sky left out). SINNOH's camera, rasterizer, sprites as upright cards and
+  the same as gxtex.py: tools/orre/test_gxtex.sh, and halved to at most 256; vertex colours as they are (255 is full strength; ORRE_HANDOFF
+  "Colosseum's materials"); both faces drawn; the sky left out). SINNOH's camera, rasterizer, sprites as upright cards and
   fades, copied. About 5 ms a frame for the stand. Its hooks: gba_easy_draw.c gMpO3dLine / gMpO3dOamHidden,
   sprite.c O3D_PlaceSprite / O3D_NoteOam / O3D_CommitOam, overworld.c O3D_Update, maker_overrides.c Maker_MapBlocks
   (O3D_LayoutBlocks after SINNOH's), fieldmap.c / field_camera.c (O3D_METATILE_BEHAVIOR on O3D_IsOrreGroup maps).

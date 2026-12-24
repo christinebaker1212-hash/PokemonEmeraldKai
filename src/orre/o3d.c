@@ -61,25 +61,54 @@ int uncompress(unsigned char *dest, unsigned long *destLen, const unsigned char 
 #include "orre_maps.h"   // sOrreMaps: each ORRE map, its file in the pack, size in blocks, start tile (tools/orre/gen_maps.py)
 
 // ------------------------------------------------------------------------------------------------ the pack
-typedef struct { float x, y, z, u, v; u8 r, g, b, pad; } OVtx;
+typedef struct { float x, y, z, u, v; u8 r, g, b, a; } OVtx;
+// What of a mesh's moves in a loop (tools/orre/build_pack.py): the samples over the period
+typedef struct { u32 period, count; float *at; } OMove;
+// A texture's own colours (HSD's KONST and TEV0): what white and black in it are drawn as
+typedef struct { bool8 on; float white[3], black[3]; OMove move; } OTint;
+// A texture over the mesh's surface one (HSD's TObjs past the first: the water's second ripples, the tower's sheen)
+enum { OP_ALPHA_MASK = 1, OP_RGB_MASK, OP_BLEND, OP_MODULATE, OP_REPLACE, OP_PASS, OP_ADD, OP_SUB };
+#define LAYERS_MAX 5
+typedef struct
+{
+    s16 tex;
+    u8 reflects, op, aop, lit, rs, rt, fs, ft;   // (reflects: drawn by where the surface faces as the camera sees it)
+    float much, m[6], su, sv, du, dv;
+    float *uv;     // a corner's u v, in texels (reflects: NULL)
+    OMove slide;
+    OTint tint;
+} OLayer;
+enum { GLOW_NONE, GLOW_ALPHA, GLOW_ONE, GLOW_LESS, GLOW_GLASS };
 typedef struct
 {
     s16 tex;
     u8 rs, rt, fs, ft, alpha, pid;
     u8 sky;        // the map's sky: drawn only while a shot of Colosseum's plays (the field camera looks down)
-    u8 glow;       // a sparkle's (Colosseum's kirari): its light added over the picture
+    // How Colosseum blends it (HSD's PEDesc, tools/orre/build_pack.py): GLOW_ALPHA its light added over the picture by its
+    // alpha (the lamps' beams, THE UNDER's neon; a sparkle), GLOW_ONE added as it is (the sheen on windows and machines),
+    // GLOW_LESS taken away (a shadow), GLOW_GLASS added and what's behind it coloured by it (REALGAM's glass ornaments)
+    u8 glow;
     u8 solid;      // a prop's model (DrawProps): texels drawn whole or not at all, and outlined (sPropMask)
     u32 count;     // vertices (3 a triangle)
     OVtx *v;
     float c[3], r; // the mesh's centre and radius (skipped off screen)
-    // What moves (tools/orre/build_pack.py set_anims, played in a loop at 60 a second): 1 the texture slides
-    // (anim: du dv a sample, in its coordinates; su sv: those to texels), 2 the mesh moves with its joint (anim: a 3x4
+    // What moves (tools/orre/build_pack.py set_anims, played in a loop at 60 a second): the texture slides (slide: du dv
+    // a sample, in its coordinates; su sv: those to texels), animKind 2 the mesh moves with its joint (anim: a 3x4
     // matrix a sample, Colosseum's units; v0 the mesh at rest)
+    OMove slide;
     u8 animKind, animDoor;   // (kind 3: a door's leaf, animDoor its number in Colosseum's door table)
     u32 animPeriod, animCount;
     float *anim;
     OVtx *v0;
     float c0[3], su, sv, du, dv;
+    u8 cull;                 // (a glow's: 2 its back faces, 4 its front ones aren't drawn: their light would add twice)
+    u8 wholeTex;             // the texture's own alpha isn't looked at
+    u8 nlay;
+    OLayer *lay;             // what goes over the surface's texture, in turn
+    s8 *nrm;                 // a corner's x y z (only a mesh with a reflection)
+    OTint tint;
+    OMove mat;               // the material's colour and alpha as they come and go: mul, malpha
+    float mul[3], malpha;
     u8 hide, skinned;        // a piece the scripts have out of sight (src/orre/o3d_cast.inc.c)
     u32 *vi, vbase;          // a skinned model's: each corner's vertex, and its first among the model's
 } OMesh;
@@ -457,11 +486,95 @@ static void ObjsLoad(OMap *om, Reader *r, const s32 *fileToMesh, const u32 *file
         printf("[o3d] ORRE's %u sets for the scripts\n", om->nobj);
 }
 
+// Room for a mesh's textures over its own, up to the Nth
+static void LayersRoom(OMesh *me, u32 n)
+{
+    if (n && me->lay == NULL)
+        me->lay = calloc(LAYERS_MAX, sizeof(OLayer));
+}
+
+static void MeshExtrasFree(OMesh *me)
+{
+    u32 k;
+    for (k = 0; k < LAYERS_MAX && me->lay; k++)
+        free(me->lay[k].uv), free(me->lay[k].slide.at), free(me->lay[k].tint.move.at);
+    free(me->lay);
+    free(me->nrm);
+    free(me->slide.at);
+    free(me->tint.move.at);
+    free(me->mat.at);
+}
+
+// The textures over the meshes' own (tools/orre/build_pack.py layer_bytes), last in the file
+static void LayersLoad(OMap *om, Reader *r, const s32 *fileToMesh, const u32 *fileVerts, const u8 *const *fileVtx,
+                       const u8 *const *fileIdx, u32 fileMesh)
+{
+    u32 n, k, j;
+    if (r->bad || r->left < 4)
+        return;
+    Take(r, &n, 4);
+    for (k = 0; k < n && !r->bad; k++)
+    {
+        s32 tex;
+        u32 mesh, nv = 0;
+        u8 h[8];
+        float much, m[6] = {0};
+        const u8 *uv = NULL;
+        OMesh *me;
+        OLayer *l;
+        Take(r, &tex, 4);
+        Take(r, &mesh, 4);
+        Take(r, h, 8);
+        Take(r, &much, 4);
+        if (h[0])
+            Take(r, m, sizeof(m));
+        else
+        {
+            Take(r, &nv, 4);
+            if (r->bad || nv > r->left / 8)
+                return;
+            uv = Skip(r, nv * 8);
+        }
+        if (r->bad || mesh >= fileMesh || fileToMesh[mesh] < 0 || fileIdx[mesh] == NULL || (!h[0] && nv != fileVerts[mesh]))
+            continue;
+        me = &om->mesh[fileToMesh[mesh]];
+        if (me->nlay >= LAYERS_MAX)
+            continue;
+        LayersRoom(me, 1);
+        l = &me->lay[me->nlay++];
+        l->tex = tex >= 0 ? Texture(tex) : -1;
+        l->reflects = h[0], l->op = h[1], l->aop = h[2], l->lit = h[3];
+        l->rs = h[4] != 0, l->rt = h[5] != 0, l->fs = h[4] == 2, l->ft = h[5] == 2;
+        l->much = much;
+        memcpy(l->m, m, sizeof(l->m));
+        l->su = l->tex >= 0 ? sPack.tex[l->tex].w : 0.0f, l->sv = l->tex >= 0 ? sPack.tex[l->tex].h : 0.0f;
+        if (!h[0])
+            l->uv = malloc(sizeof(float) * 2 * me->count + 1);
+        else if (me->nrm == NULL)
+            me->nrm = malloc(3 * me->count + 1);
+        for (j = 0; j < me->count; j++)
+        {
+            u32 vi = 0;
+            memcpy(&vi, fileIdx[mesh] + (fileVerts[mesh] > 65535 ? 4 : 2) * j, fileVerts[mesh] > 65535 ? 4 : 2);
+            if (vi >= fileVerts[mesh])
+                vi = 0;
+            if (!h[0])
+            {
+                memcpy(&l->uv[2 * j], uv + 8 * vi, 8);
+                l->uv[2 * j] *= l->su, l->uv[2 * j + 1] *= l->sv;
+            }
+            else
+                memcpy(&me->nrm[3 * j], fileVtx[mesh] + 28 * vi + 24, 3);
+        }
+    }
+}
+
 static bool8 RoomLoad(OMap *om, const char *file, s32 i)
 {
     u32 m, set, ns, nm, mi, has, x, y, fileMesh = 0, *fileVerts = NULL;
     s32 pm = -1, *fileToMesh = NULL;
     Reader afterHas, anims;
+    const u8 **fileVtx = NULL, **fileIdx = NULL;   // (each mesh's vertices and corners in the file: LayersLoad)
     unsigned long rawSize;
     u8 *z, *b;
     Reader r, meshes;
@@ -573,7 +686,7 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
         for (mi = 0; mi < nm && !meshes.bad; mi++)
         {
             s32 tex;
-            u32 rm, nv, ni, j, asum = 0, ch;
+            u32 rm, nv, ni, j, ch;
             u8 flags, wrap[3], diff[4];
             float us, vs, alpha, lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
             const u8 *vtx, *idx;
@@ -583,6 +696,9 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
             fileToMesh[thisFile] = -1;
             fileVerts = realloc(fileVerts, sizeof(u32) * fileMesh);
             fileVerts[thisFile] = 0;
+            fileVtx = realloc(fileVtx, sizeof(*fileVtx) * fileMesh);
+            fileIdx = realloc(fileIdx, sizeof(*fileIdx) * fileMesh);
+            fileVtx[thisFile] = fileIdx[thisFile] = NULL;
             Take(&meshes, &tex, 4);
             Take(&meshes, &rm, 4);   // (HSD's render mode; see-through is in flags)
             Take(&meshes, &flags, 1);
@@ -599,6 +715,7 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
             (void)rm;
             if (meshes.bad || ni < 3)
                 continue;
+            fileVtx[thisFile] = vtx, fileIdx[thisFile] = idx;
             om->mesh = realloc(om->mesh, sizeof(OMesh) * (om->nmesh + 1));
             fileToMesh[thisFile] = (s32)om->nmesh;
             me = &om->mesh[om->nmesh++];
@@ -635,13 +752,14 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
                 d->x = (p[0] - x0) * S, d->y = p[1] * S, d->z = (p[2] - z0) * S;
                 d->u = me->tex >= 0 ? p[3] * us * sPack.tex[me->tex].w : me->tex <= -2 ? p[3] * us * TV_SIZE : 0.0f;
                 d->v = me->tex >= 0 ? p[4] * vs * sPack.tex[me->tex].h : me->tex <= -2 ? p[4] * vs * TV_SIZE : 0.0f;
-                // Colosseum's colours are lit (baked) at half strength: 128 is white (GX's TEV doubles them)
+                // (Colosseum's own strength: 255 is white. HSD never doubles a colour (mobj.c MObjMakeTExp), and the world
+                // map's photos of the places (mapsnap) match it; until 1.223.0 they were doubled here, washed out)
                 for (ch = 0; ch < 3; ch++)
                 {
-                    u32 c = (flags & 8) ? v[20 + ch] : diff[ch], c5 = c * 2 * 31 / 255;
+                    u32 c = (flags & 8) ? v[20 + ch] : diff[ch], c5 = (c * 31 + 127) / 255;
                     (&d->r)[ch] = (u8)(c5 > 31 ? 31 : c5);
                 }
-                asum += (flags & 8) ? v[23] : diff[3];
+                d->a = (flags & 1) ? ((flags & 8) ? v[23] : diff[3]) : 255;
                 for (ch = 0; ch < 3; ch++)
                 {
                     float c = ch == 0 ? d->x : ch == 1 ? d->y : d->z;
@@ -649,15 +767,20 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
                     hi[ch] = c > hi[ch] ? c : hi[ch];
                 }
             }
-            // see-through: the mesh's own alpha (its baked shadows are black at about half)
+            // see-through: the material's alpha (its vertices' own go with them: the baked shadows, black at about half)
             me->alpha = 31;
+            me->wholeTex = (flags & 64) != 0;
+            me->mul[0] = me->mul[1] = me->mul[2] = me->malpha = 1.0f;
             if (flags & 1)
             {
-                float a = (me->count ? (float)asum / me->count / 255.0f : 1.0f) * (alpha < 1.0f ? alpha : 1.0f);
-                s32 a31 = (s32)(a * 31.0f + 0.5f);
+                s32 a31 = (s32)((alpha < 1.0f ? alpha : 1.0f) * 31.0f + 0.5f);
                 me->alpha = (u8)(a31 >= 31 ? 30 : a31 < 1 ? 1 : a31);
                 me->pid = (u8)(1 + (om->nmesh & 31));
             }
+            me->glow = (flags & 128) ? GLOW_GLASS : (flags >> 4) & 3;
+            me->cull = me->glow ? flags & 6 : 0;
+            if (me->glow && me->alpha > 30)
+                me->alpha = 30;   // (drawn with the see-through ones)
             for (ch = 0; ch < 3; ch++)
                 me->c[ch] = (lo[ch] + hi[ch]) / 2;
             me->r = sqrtf((hi[0] - lo[0]) * (hi[0] - lo[0]) + (hi[1] - lo[1]) * (hi[1] - lo[1])
@@ -678,9 +801,36 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
             Take(&anims, kind, 4);
             Take(&anims, &period, 4);
             Take(&anims, &count, 4);
-            per = kind[0] == 1 ? 2 : 12;
+            per = kind[0] == 1 ? 2 : kind[0] == 4 ? 6 : kind[0] == 5 ? 4 : 12;
             data = Skip(&anims, count * per * 4);
-            if (data && mesh < fileMesh && fileToMesh[mesh] >= 0 && kind[0] >= 1 && kind[0] <= 3 && count && period)
+            if (data && mesh < fileMesh && fileToMesh[mesh] >= 0 && (kind[0] == 1 || kind[0] == 4 || kind[0] == 5) && count && period)
+            {
+                // (a texture's slide or colours, the material's: MovesTick. kind[1] which texture)
+                OMesh *me = &om->mesh[fileToMesh[mesh]];
+                OMove mv = {period, count, malloc(count * per * 4)};
+                memcpy(mv.at, data, count * per * 4);
+                if (kind[0] == 5)
+                    free(me->mat.at), me->mat = mv;
+                else if (kind[1] <= LAYERS_MAX)
+                {
+                    OLayer *l;
+                    LayersRoom(me, kind[1]);
+                    l = kind[1] ? &me->lay[kind[1] - 1] : NULL;
+                    if (kind[0] == 1)
+                        free(l ? l->slide.at : me->slide.at), *(l ? &l->slide : &me->slide) = mv;
+                    else
+                    {
+                        OTint *t = l ? &l->tint : &me->tint;
+                        free(t->move.at);
+                        t->on = TRUE, t->move = mv;
+                    }
+                }
+                else
+                    free(mv.at);
+                moving++;
+                continue;
+            }
+            if (data && mesh < fileMesh && fileToMesh[mesh] >= 0 && kind[0] >= 2 && kind[0] <= 3 && count && period)
             {
                 OMesh *me = &om->mesh[fileToMesh[mesh]];
                 me->anim = malloc(count * per * 4);
@@ -688,7 +838,6 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
                 me->animKind = kind[0], me->animDoor = kind[1], me->animPeriod = period, me->animCount = count;
                 if (kind[0] == 3 && period > sDoorLen[kind[1]])
                     sDoorLen[kind[1]] = period > 0xFFFF ? 0xFFFF : period;
-                if (kind[0] >= 2)
                 {
                     me->v0 = malloc(sizeof(OVtx) * me->count);
                     memcpy(me->v0, me->v, sizeof(OVtx) * me->count);
@@ -701,6 +850,7 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
         if (moving)
             printf("[o3d] ORRE's %s: %u meshes move\n", file, moving);
         ObjsLoad(om, &anims, fileToMesh, fileVerts, fileMesh);
+        LayersLoad(om, &anims, fileToMesh, fileVerts, fileVtx, fileIdx, fileMesh);
     }
     for (m = 0; m < om->nmesh; m++)
         if (!om->mesh[m].skinned)
@@ -709,6 +859,8 @@ static bool8 RoomLoad(OMap *om, const char *file, s32 i)
             om->mesh[m].vi = NULL;
         }
     free(fileVerts);
+    free(fileVtx);
+    free(fileIdx);
     free(fileToMesh);
     free(b);
     if (meshes.bad)
@@ -741,6 +893,7 @@ static void SceneFree(void)
         free(sScene.mesh[k].v0);
         free(sScene.mesh[k].anim);
         free(sScene.mesh[k].vi);
+        MeshExtrasFree(&sScene.mesh[k]);
     }
     for (k = 0; k < sScene.nobj; k++)
     {
@@ -935,6 +1088,8 @@ static struct
     bool8 havePlayerH;
     u8 frame;
     float ax, ay;            // where the target is on the screen
+    float mist;              // see-through things nearer than this aren't drawn: a sheet of mist over a grove, which the
+                             // field camera is up in and Colosseum's looks at from below (0 in its own shots)
     float focal;
     float right[3], up[3], fwd[3], eye[3];
 } sView;
@@ -995,6 +1150,7 @@ static void ShotView(void)
     // over the whole picture and speaks in bubbles; under Kai's box their bodies, and often all of them, were out of
     // sight: the user, 2026-11-10. What the shot sees below its own picture lies under the box)
     // (the opening's rooms have no words: the whole picture)
+    sView.mist = 0.0f;
     sView.ax = DISPLAY_WIDTH / 2, sView.ay = (sSceneOn ? DISPLAY_HEIGHT : SHOT_LINES) / 2;
     sView.focal = ((sSceneOn ? DISPLAY_HEIGHT : SHOT_LINES) / 2) / tanf(fov * 0.5f * 3.14159265f / 180.0f);
 }
@@ -1044,6 +1200,7 @@ static void SetupView(void)
     sView.fwd[0] = 0.0f, sView.fwd[1] = -sp, sView.fwd[2] = -cp;
     sView.right[0] = 1.0f, sView.right[1] = 0.0f, sView.right[2] = 0.0f;
     sView.up[0] = 0.0f, sView.up[1] = cp, sView.up[2] = -sp;
+    sView.mist = CAM_DIST * 0.4f;
     sView.focal = 96.0f / tanf(HALF_FOV * 3.14159265f / 180.0f);
     memcpy(sFieldEye, sView.eye, sizeof(sFieldEye));
     memcpy(sFieldFwd, sView.fwd, sizeof(sFieldFwd));
@@ -1425,7 +1582,7 @@ void O3D_TvSet(u16 room, s32 id)
 }
 
 // ------------------------------------------------------------------------------------------------ rasterizer
-typedef struct { float x, y, iz, u, v, c[3]; } SVtx;   // u, v and c over z (perspective)
+typedef struct { float x, y, iz, u, v, c[3], a, l[LAYERS_MAX][2]; } SVtx;   // u, v, c, a and the layers' u v over z (perspective)
 
 static s32 Wrap(s32 i, s32 size, u8 repeat, u8 flip)
 {
@@ -1439,36 +1596,86 @@ static s32 Wrap(s32 i, s32 size, u8 repeat, u8 flip)
     return ((i % size) + size) % size;
 }
 
+// Where a triangle reads a texture: which of its sizes, and smoothed between texels or not
+typedef struct { const u32 *px; s32 w, h; float scale; bool8 smooth; } TexAt;
+
+static bool8 TexPick(TexAt *at, const OTex *t, float area, float ua, float va, float ub, float vb, float uc, float vc)
+{
+    // (the triangle's texels a pixel: its area on the texture over its area on the screen)
+    float ta = fabsf((ub - ua) * (vc - va) - (uc - ua) * (vb - va)), ratio = ta / fabsf(area);
+    s32 lod = 0;
+    if (t == NULL || t->w == 0)
+        return FALSE;
+    if (ratio > 1.0f)
+    {
+        lod = (s32)(0.5f * log2f(ratio) + 0.5f);
+        if (lod > t->nmip - 1)
+            lod = t->nmip - 1;
+        if (lod < 0)
+            lod = 0;
+    }
+    at->smooth = ratio < 0.7f;
+    at->px = t->mip[lod], at->w = t->w >> lod, at->h = t->h >> lod, at->scale = 1.0f / (float)(1 << lod);
+    return TRUE;
+}
+
+// The texture at FU, FV (texels): its colours (0-31) and its alpha (0-1); WHOLE: its alpha isn't looked at
+static float TexRead(const TexAt *at, float fu, float fv, u8 rs, u8 rt, u8 fs, u8 ft, bool8 whole, const OTint *tint, float *c)
+{
+    float al;
+    u32 ch;
+    fu *= at->scale, fv *= at->scale;
+    if (at->smooth)
+    {
+        // (between the four nearest texels, weighed by their alpha)
+        float bu = fu - 0.5f, bv = fv - 0.5f, fx = bu - floorf(bu), fy = bv - floorf(bv), sa = 0;
+        s32 u0 = Wrap((s32)floorf(bu), at->w, rs, fs), u1 = Wrap((s32)floorf(bu) + 1, at->w, rs, fs);
+        s32 v0 = Wrap((s32)floorf(bv), at->h, rt, ft), v1 = Wrap((s32)floorf(bv) + 1, at->h, rt, ft);
+        u32 q[4] = {at->px[v0 * at->w + u0], at->px[v0 * at->w + u1], at->px[v1 * at->w + u0], at->px[v1 * at->w + u1]}, k;
+        float wq[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
+        c[0] = c[1] = c[2] = 0;
+        for (k = 0; k < 4; k++)
+        {
+            float qa = (whole ? 255 : q[k] >> 24) * wq[k];
+            sa += qa;
+            c[0] += (q[k] & 255) * qa, c[1] += ((q[k] >> 8) & 255) * qa, c[2] += ((q[k] >> 16) & 255) * qa;
+        }
+        for (ch = 0; ch < 3; ch++)
+            c[ch] = sa > 0.0f ? c[ch] / sa * 31.0f / 255.0f : 0.0f;
+        al = sa / 255.0f;
+    }
+    else
+    {
+        u32 texel = at->px[Wrap((s32)floorf(fv), at->h, rt, ft) * at->w + Wrap((s32)floorf(fu), at->w, rs, fs)];
+        for (ch = 0; ch < 3; ch++)
+            c[ch] = ((texel >> (8 * ch)) & 0xFF) * 31.0f / 255.0f;
+        al = whole ? 1.0f : (texel >> 24) / 255.0f;
+    }
+    if (tint->on)
+        for (ch = 0; ch < 3; ch++)
+            c[ch] = 31.0f * tint->black[ch] + c[ch] * (tint->white[ch] - tint->black[ch]);
+    return al < 1.0f / 255.0f ? 0.0f : al;
+}
+
+#define MODULATE(a, b) (((a) + 1.0f) * ((b) + 1.0f) / 32.0f - 1.0f)
+
 // Both faces (Colosseum's walls were made to be seen from its own cameras); textures modulated by the colours
 static void DrawTriangle(const SVtx *a, const SVtx *b, const SVtx *c, const OMesh *g)
 {
     float area = (b->x - a->x) * (c->y - a->y) - (c->x - a->x) * (b->y - a->y);
     s32 minx, maxx, miny, maxy, x, y;
     const OTex *t = g->tex >= 0 ? &sPack.tex[g->tex] : sTv.on && g->tex == sTv.mark ? &sTv.tex : NULL;
-    bool8 clear = g->alpha < 31, smooth = FALSE;
-    s32 lod = 0, tw = 0, th = 0;
-    const u32 *tex = NULL;
-    float tscale = 1.0f;
-    if (area == 0.0f)
+    bool8 clear = g->alpha < 31, lays[LAYERS_MAX], whole = g->wholeTex || g->glow >= GLOW_ONE;
+    TexAt at, lat[LAYERS_MAX];
+    float galpha = g->alpha / 31.0f * g->malpha;
+    u32 k;
+    if (area == 0.0f || (area < 0.0f ? g->cull & 2 : g->cull & 4))   // (clockwise on the screen is a front, as on the GameCube)
         return;
-    if (t && t->w == 0)
+    if (t && !TexPick(&at, t, area, a->u / a->iz, a->v / a->iz, b->u / b->iz, b->v / b->iz, c->u / c->iz, c->v / c->iz))
         t = NULL;
-    if (t)
-    {
-        // (the triangle's texels a pixel: its area on the texture over its area on the screen)
-        float ua = a->u / a->iz, va = a->v / a->iz, ub = b->u / b->iz, vb = b->v / b->iz, uc = c->u / c->iz, vc = c->v / c->iz;
-        float ta = fabsf((ub - ua) * (vc - va) - (uc - ua) * (vb - va)), ratio = ta / fabsf(area);
-        if (ratio > 1.0f)
-        {
-            lod = (s32)(0.5f * log2f(ratio) + 0.5f);
-            if (lod > t->nmip - 1)
-                lod = t->nmip - 1;
-            if (lod < 0)
-                lod = 0;
-        }
-        smooth = ratio < 0.7f;
-        tex = t->mip[lod], tw = t->w >> lod, th = t->h >> lod, tscale = 1.0f / (float)(1 << lod);
-    }
+    for (k = 0; k < g->nlay; k++)
+        lays[k] = g->lay[k].tex >= 0 && TexPick(&lat[k], &sPack.tex[g->lay[k].tex], area, a->l[k][0] / a->iz, a->l[k][1] / a->iz,
+                                                b->l[k][0] / b->iz, b->l[k][1] / b->iz, c->l[k][0] / c->iz, c->l[k][1] / c->iz);
     minx = (s32)floorf(fminf(a->x, fminf(b->x, c->x)));
     maxx = (s32)ceilf(fmaxf(a->x, fmaxf(b->x, c->x)));
     miny = (s32)floorf(fminf(a->y, fminf(b->y, c->y)));
@@ -1491,65 +1698,69 @@ static void DrawTriangle(const SVtx *a, const SVtx *b, const SVtx *c, const OMes
                 continue;
             iz = w0 * a->iz + w1 * b->iz + w2 * c->iz;
             z = 1.0f / iz;
-            if (z >= sDepth[y][x] || (clear && sIds[y][x] == g->pid))
+            if (z >= sDepth[y][x] || (clear && (sIds[y][x] == g->pid || z < sView.mist)))
                 continue;
             for (ch = 0; ch < 3; ch++)
-                col[ch] = (w0 * a->c[ch] + w1 * b->c[ch] + w2 * c->c[ch]) * z;
+                out[ch] = col[ch] = (w0 * a->c[ch] + w1 * b->c[ch] + w2 * c->c[ch]) * z;
             if (t)
             {
-                float fu = (w0 * a->u + w1 * b->u + w2 * c->u) * z * tscale, fv = (w0 * a->v + w1 * b->v + w2 * c->v) * z * tscale;
-                u32 texel, ta;
-                if (smooth)
-                {
-                    // (between the four nearest texels, weighed by their alpha)
-                    float bu = fu - 0.5f, bv = fv - 0.5f, fx = bu - floorf(bu), fy = bv - floorf(bv);
-                    s32 u0 = Wrap((s32)floorf(bu), tw, g->rs, g->fs), u1 = Wrap((s32)floorf(bu) + 1, tw, g->rs, g->fs);
-                    s32 v0 = Wrap((s32)floorf(bv), th, g->rt, g->ft), v1 = Wrap((s32)floorf(bv) + 1, th, g->rt, g->ft);
-                    u32 q[4] = {tex[v0 * tw + u0], tex[v0 * tw + u1], tex[v1 * tw + u0], tex[v1 * tw + u1]};
-                    float wq[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy}, sa = 0, sc[3] = {0, 0, 0};
-                    u32 k;
-                    for (k = 0; k < 4; k++)
-                    {
-                        float qa = (q[k] >> 24) * wq[k];
-                        sa += qa;
-                        sc[0] += (q[k] & 255) * qa, sc[1] += ((q[k] >> 8) & 255) * qa, sc[2] += ((q[k] >> 16) & 255) * qa;
-                    }
-                    ta = (u32)(sa + 0.5f);
-                    texel = sa > 0.0f ? ((u32)(sc[0] / sa) | (u32)(sc[1] / sa) << 8 | (u32)(sc[2] / sa) << 16 | ta << 24) : 0;
-                }
-                else
-                {
-                    s32 tu = Wrap((s32)floorf(fu), tw, g->rs, g->fs);
-                    s32 tv = Wrap((s32)floorf(fv), th, g->rt, g->ft);
-                    texel = tex[tv * tw + tu];
-                    ta = texel >> 24;
-                }
-                if (ta == 0 || (g->solid && ta < 128))
+                float tc[3];
+                al = TexRead(&at, (w0 * a->u + w1 * b->u + w2 * c->u) * z, (w0 * a->v + w1 * b->v + w2 * c->v) * z,
+                             g->rs, g->rt, g->fs, g->ft, whole, &g->tint, tc);
+                if (al == 0.0f || (g->solid && al < 0.5f))
                     continue;
                 for (ch = 0; ch < 3; ch++)
-                {
-                    float tc = ((texel >> (8 * ch)) & 0xFF) * 31.0f / 255.0f;
-                    out[ch] = (tc + 1.0f) * (col[ch] + 1.0f) / 32.0f - 1.0f;
-                }
-                al = ta / 255.0f;
+                    out[ch] = MODULATE(tc[ch], col[ch]);
             }
-            else
+            for (k = 0; k < g->nlay; k++)
             {
+                const OLayer *l = &g->lay[k];
+                float tc[3], ta;
+                if (!lays[k])
+                    continue;
+                ta = TexRead(&lat[k], (w0 * a->l[k][0] + w1 * b->l[k][0] + w2 * c->l[k][0]) * z,
+                             (w0 * a->l[k][1] + w1 * b->l[k][1] + w2 * c->l[k][1]) * z, l->rs, l->rt, l->fs, l->ft, FALSE, &l->tint, tc);
                 for (ch = 0; ch < 3; ch++)
-                    out[ch] = col[ch];
+                {
+                    float in = tc[ch], v = out[ch];
+                    if (l->lit && l->op != OP_MODULATE)
+                        in = MODULATE(in, col[ch]);   // (it's under the light as the surface is)
+                    switch (l->op)
+                    {
+                    case OP_ALPHA_MASK: v += (in - v) * ta; break;
+                    case OP_RGB_MASK: v += (in - v) * in / 31.0f; break;
+                    case OP_BLEND: v += (in - v) * l->much; break;
+                    case OP_REPLACE: v = in; break;
+                    case OP_ADD: v += in; break;
+                    case OP_SUB: v -= in; break;
+                    default: v = MODULATE(v, in); break;
+                    }
+                    out[ch] = v < 0.0f ? 0.0f : v > 31.0f ? 31.0f : v;
+                }
+                // (alpha's operations are numbered one less: no mask by colours)
+                if (l->aop == OP_MODULATE - 1 || l->aop == OP_ALPHA_MASK)
+                    al *= ta;
+                else if (l->aop == OP_REPLACE - 1)
+                    al = ta;
             }
+            if (clear)
+                al *= (w0 * a->a + w1 * b->a + w2 * c->a) * z;
             if (g->glow)
             {
                 u16 old = sColor[y][x], pxl = 0;
                 for (ch = 0; ch < 3; ch++)
                 {
-                    s32 iv = (s32)(((old >> (5 * ch)) & 31) + out[ch] * al * g->alpha / 31.0f + 0.5f);
+                    float o = (old >> (5 * ch)) & 31, add = g->glow == GLOW_ALPHA ? out[ch] * al * galpha : g->glow == GLOW_LESS ? -out[ch] : out[ch];
+                    s32 iv;
+                    if (g->glow == GLOW_GLASS)
+                        o *= out[ch] / 31.0f;
+                    iv = (s32)floorf(o + add + 0.5f);
                     pxl |= (iv < 0 ? 0 : iv > 31 ? 31 : iv) << (5 * ch);
                 }
                 sColor[y][x] = pxl;
                 continue;
             }
-            al *= g->alpha / 31.0f;
+            al *= galpha;
             if (g->solid)
                 al = 1.0f;
             sPropMask[y][x] = g->solid;
@@ -1576,6 +1787,40 @@ static void DrawTriangle(const SVtx *a, const SVtx *b, const SVtx *c, const OMes
     }
 }
 
+// Which way the camera's right and up are for the model being drawn (a prop's or a mover's own turn: o3d_cast.inc.c)
+static const float *sShineRight = sView.right, *sShineUp = sView.up;
+
+// Corner I of mesh G for the rasterizer, at DEPTH: its texture's place, its colour, its other textures' places
+static void Corner(SVtx *s, const OMesh *g, u32 i, float depth)
+{
+    const OVtx *v = &g->v[i];
+    u32 k;
+    s->iz = 1.0f / depth;
+    s->u = (v->u + g->du) * s->iz;
+    s->v = (v->v + g->dv) * s->iz;
+    s->c[0] = v->r * g->mul[0] * s->iz, s->c[1] = v->g * g->mul[1] * s->iz, s->c[2] = v->b * g->mul[2] * s->iz;
+    s->a = v->a / 255.0f * s->iz;
+    if (sTv.on && g->tex == sTv.mark)   // (a lit screen: the picture as it is, not under the dark glass's colour)
+        s->c[0] = s->c[1] = s->c[2] = 31.0f * s->iz;
+    for (k = 0; k < g->nlay; k++)
+    {
+        const OLayer *l = &g->lay[k];
+        if (l->reflects)
+        {
+            const s8 *n = &g->nrm[3 * i];
+            float nx = (n[0] * sShineRight[0] + n[1] * sShineRight[1] + n[2] * sShineRight[2]) / 127.0f;
+            float ny = (n[0] * sShineUp[0] + n[1] * sShineUp[1] + n[2] * sShineUp[2]) / 127.0f;
+            s->l[k][0] = (l->m[0] * nx + l->m[1] * ny + l->m[2] + l->du) * l->su * s->iz;
+            s->l[k][1] = (l->m[3] * nx + l->m[4] * ny + l->m[5] + l->dv) * l->sv * s->iz;
+        }
+        else
+        {
+            s->l[k][0] = (l->uv[2 * i] + l->du) * s->iz;
+            s->l[k][1] = (l->uv[2 * i + 1] + l->dv) * s->iz;
+        }
+    }
+}
+
 static SVtx *sScratch;
 static u8 *sScratchOk;
 static u32 sScratchSize;
@@ -1583,44 +1828,45 @@ static u32 sScratchSize;
 // pass 0 draws the opaque meshes, 1 the see-through ones
 // A triangle partly behind the camera, cut at the near plane (depth NEAR_Z): the part in front drawn as a fan
 #define NEAR_Z 1.5f
-static void DrawClipped(const OVtx *tri, const OMesh *g)
+static void DrawClipped(u32 first, const OMesh *g)
 {
-    OVtx in[3], out[4];
+    OVtx out[4];   // (their places alone)
     float d[3];
-    u32 i, n = 0;
-    SVtx sv[4];
+    u32 i, j, n = 0;
+    SVtx in[3], sv[4];   // (in: at depth 1, so nothing's over z yet)
     for (i = 0; i < 3; i++)
     {
-        float dx = tri[i].x - sView.eye[0], dy = tri[i].y - sView.eye[1], dz = tri[i].z - sView.eye[2];
-        in[i] = tri[i];
-        d[i] = dx * sView.fwd[0] + dy * sView.fwd[1] + dz * sView.fwd[2];
+        const OVtx *v = &g->v[first + i];
+        Corner(&in[i], g, first + i, 1.0f);
+        d[i] = (v->x - sView.eye[0]) * sView.fwd[0] + (v->y - sView.eye[1]) * sView.fwd[1] + (v->z - sView.eye[2]) * sView.fwd[2];
     }
     for (i = 0; i < 3 && n < 4; i++)
     {
-        u32 j = (i + 1) % 3;
+        const OVtx *p = &g->v[first + i], *q = &g->v[first + (i + 1) % 3];
+        j = (i + 1) % 3;
         if (d[i] >= NEAR_Z)
-            out[n++] = in[i];
+            sv[n] = in[i], out[n++] = *p;
         if ((d[i] >= NEAR_Z) != (d[j] >= NEAR_Z) && n < 4)
         {
             float t = (NEAR_Z - d[i]) / (d[j] - d[i]);
-            OVtx *o = &out[n++];
-            o->x = in[i].x + (in[j].x - in[i].x) * t, o->y = in[i].y + (in[j].y - in[i].y) * t;
-            o->z = in[i].z + (in[j].z - in[i].z) * t, o->u = in[i].u + (in[j].u - in[i].u) * t;
-            o->v = in[i].v + (in[j].v - in[i].v) * t;
-            o->r = (u8)(in[i].r + (in[j].r - in[i].r) * t), o->g = (u8)(in[i].g + (in[j].g - in[i].g) * t);
-            o->b = (u8)(in[i].b + (in[j].b - in[i].b) * t);
+            const float *fa = (const float *)&in[i], *fb = (const float *)&in[j];
+            float *fo = (float *)&sv[n];
+            u32 k;
+            for (k = 0; k < sizeof(SVtx) / sizeof(float); k++)
+                fo[k] = fa[k] + (fb[k] - fa[k]) * t;
+            out[n].x = p->x + (q->x - p->x) * t, out[n].y = p->y + (q->y - p->y) * t, out[n].z = p->z + (q->z - p->z) * t;
+            n++;
         }
     }
     if (n < 3)
         return;
     for (i = 0; i < n; i++)
     {
-        float depth;
+        float depth, *f = &sv[i].iz;
         if (!Project(out[i].x, out[i].y, out[i].z, &sv[i].x, &sv[i].y, &depth))
             depth = NEAR_Z, sv[i].x = sView.ax, sv[i].y = sView.ay;   // (on the plane: as near as it gets)
-        sv[i].iz = 1.0f / depth;
-        sv[i].u = (out[i].u + g->du) * sv[i].iz, sv[i].v = (out[i].v + g->dv) * sv[i].iz;
-        sv[i].c[0] = out[i].r * sv[i].iz, sv[i].c[1] = out[i].g * sv[i].iz, sv[i].c[2] = out[i].b * sv[i].iz;
+        for (j = 0; j < sizeof(SVtx) / sizeof(float) - 2; j++)
+            f[j] = j ? f[j] / depth : 1.0f / depth;
     }
     DrawTriangle(&sv[0], &sv[1], &sv[2], g);
     if (n == 4)
@@ -1631,7 +1877,7 @@ static void DrawMesh(const OMesh *g, int pass)
 {
     u32 i;
     float sx, sy, d;
-    if ((g->alpha < 31) != pass || g->hide)
+    if ((g->alpha < 31) != pass || g->hide || (g->alpha < 31 && g->malpha <= 0.0f && g->glow < GLOW_ONE))
         return;
     if (Project(g->c[0], g->c[1], g->c[2], &sx, &sy, &d))
     {
@@ -1651,21 +1897,15 @@ static void DrawMesh(const OMesh *g, int pass)
         SVtx *s = &sScratch[i];
         float depth;
         sScratchOk[i] = Project(v->x, v->y, v->z, &s->x, &s->y, &depth);
-        if (!sScratchOk[i])
-            continue;
-        s->iz = 1.0f / depth;
-        s->u = (v->u + g->du) * s->iz;
-        s->v = (v->v + g->dv) * s->iz;
-        s->c[0] = v->r * s->iz, s->c[1] = v->g * s->iz, s->c[2] = v->b * s->iz;
-        if (sTv.on && g->tex == sTv.mark)   // (a lit screen: the picture as it is, not under the dark glass's colour)
-            s->c[0] = s->c[1] = s->c[2] = 31.0f * s->iz;
+        if (sScratchOk[i])
+            Corner(s, g, i, depth);
     }
     for (i = 0; i + 2 < g->count; i += 3)
     {
         if (sScratchOk[i] && sScratchOk[i + 1] && sScratchOk[i + 2])
             DrawTriangle(&sScratch[i], &sScratch[i + 1], &sScratch[i + 2], g);
         else if (sScratchOk[i] || sScratchOk[i + 1] || sScratchOk[i + 2])
-            DrawClipped(&g->v[i], g);   // (partly behind the camera: a shot's ground passing under it)
+            DrawClipped(i, g);   // (partly behind the camera: a shot's ground passing under it)
     }
 }
 
@@ -1694,9 +1934,9 @@ static const OMap *PropModel(const char *model)
                 for (k = 0; k < sPropModel[i].m.nmesh; k++)
                 {
                     if (strncmp(model, "kirari", 6) == 0)
-                        sPropModel[i].m.mesh[k].glow = TRUE, sPropModel[i].m.mesh[k].alpha = 30;   // (drawn with the see-through ones)
+                        sPropModel[i].m.mesh[k].glow = GLOW_ALPHA, sPropModel[i].m.mesh[k].alpha = 30;   // (drawn with the see-through ones)
                     else
-                        sPropModel[i].m.mesh[k].alpha = 31, sPropModel[i].m.mesh[k].solid = TRUE;
+                        sPropModel[i].m.mesh[k].alpha = 31, sPropModel[i].m.mesh[k].solid = TRUE, sPropModel[i].m.mesh[k].glow = GLOW_NONE;
                 }
             }
         }
@@ -1826,6 +2066,39 @@ static void TexTick(void)
     sTexThousandth %= 1000;
 }
 
+static const float *MoveNow(const OMove *mv, u32 per)
+{
+    return mv->at + (u64)(sTexTick % mv->period) * mv->count / mv->period * per;
+}
+
+static void TintNow(OTint *t)
+{
+    if (t->move.at)
+    {
+        const float *a = MoveNow(&t->move, 6);
+        memcpy(t->white, a, sizeof(t->white)), memcpy(t->black, a + 3, sizeof(t->black));
+    }
+}
+
+// This frame's slides, tints and material of a mesh
+static void MovesTick(OMesh *me)
+{
+    u32 k;
+    const float *a;
+    if (me->slide.at)
+        a = MoveNow(&me->slide, 2), me->du = a[0] * me->su, me->dv = a[1] * me->sv;
+    TintNow(&me->tint);
+    if (me->mat.at)
+        a = MoveNow(&me->mat, 4), memcpy(me->mul, a, sizeof(me->mul)), me->malpha = a[3];
+    for (k = 0; k < me->nlay; k++)
+    {
+        OLayer *l = &me->lay[k];
+        if (l->slide.at)
+            a = MoveNow(&l->slide, 2), l->du = a[0] * l->su, l->dv = a[1] * l->sv;
+        TintNow(&l->tint);
+    }
+}
+
 static void Animate(OMap *g)
 {
     u32 i, k;
@@ -1834,6 +2107,7 @@ static void Animate(OMap *g)
     {
         OMesh *me = &g->mesh[i];
         const float *a;
+        MovesTick(me);
         if (!me->animKind)
             continue;
         if (me->animKind == 3)
@@ -1843,13 +2117,7 @@ static void Animate(OMap *g)
             a = me->anim + (at < me->animCount ? at : me->animCount - 1) * 12;
         }
         else
-            a = me->anim + (u64)((me->animKind == 1 ? sTexTick : sAnimTick / 2) % me->animPeriod) * me->animCount / me->animPeriod * (me->animKind == 1 ? 2 : 12);
-        if (me->animKind == 1)
-        {
-            me->du = a[0] * me->su;
-            me->dv = a[1] * me->sv;
-            continue;
-        }
+            a = me->anim + (u64)(sAnimTick / 2 % me->animPeriod) * me->animCount / me->animPeriod * 12;
         for (k = 0; k <= me->count; k++)
         {
             // (the map's world back to Colosseum's, the joint's move, and back)
@@ -2178,6 +2446,7 @@ bool8 O3D_RenderPreview(u8 group, u8 num, s32 tileX, s32 tileY, u16 *out)
     sView.fwd[0] = 0.0f, sView.fwd[1] = -sp, sView.fwd[2] = -cp;
     sView.right[0] = 1.0f, sView.right[1] = 0.0f, sView.right[2] = 0.0f;
     sView.up[0] = 0.0f, sView.up[1] = cp, sView.up[2] = -sp;
+    sView.mist = CAM_DIST * 0.4f;
     sView.focal = 96.0f / tanf(HALF_FOV * 3.14159265f / 180.0f);
     Render();
     memcpy(out, sColor, sizeof(sColor));

@@ -201,7 +201,7 @@ def decode_pobj(f, p, mats):
         i += 3
         verts = []
         for _ in range(count):
-            v = {"mtx": 0, "pos": (0, 0, 0), "nrm": None, "clr": None, "uv": None}
+            v = {"mtx": 0, "pos": (0, 0, 0), "nrm": None, "clr": None, "uv": None, "uvs": {}}
             for attr, atype, cnt, ctype, frac, stride, vtx in attrs:
                 if attr == GX_VA_PNMTXIDX:
                     v["mtx"] = dl[i]
@@ -237,7 +237,9 @@ def decode_pobj(f, p, mats):
                 elif attr == GX_VA_CLR0:
                     v["clr"] = val
                 elif attr == GX_VA_TEX0:
-                    v["uv"] = val if len(val) == 2 else (val[0], 0.0)
+                    v["uv"] = v["uvs"][0] = val if len(val) == 2 else (val[0], 0.0)
+                elif GX_VA_TEX0 < attr <= GX_VA_TEX0 + 7:
+                    v["uvs"][attr - GX_VA_TEX0] = val if len(val) == 2 else (val[0], 0.0)
             verts.append(v)
         if prim == 0x90:      # triangles
             for k in range(0, count - 2, 3):
@@ -295,6 +297,38 @@ def walk(f, j, parent, out, joints, path=(), single=False):
         j = f.u32(j + 0x0C)
 
 
+TEX_UV, TEX_REFLECTION = 0, 1   # (HSD's texture coordinates, TObj flags bits 0-3; 2 and up: highlights, toon)
+OP_NONE, OP_ALPHA_MASK, OP_RGB_MASK, OP_BLEND, OP_MODULATE, OP_REPLACE, OP_PASS, OP_ADD, OP_SUB = range(9)
+TEV_COLOR = 0x40000000
+
+
+def tex_matrix(rot, scale, trans, repeat, wrap_t):
+    """HSD's texture matrix (tobj.c MakeTextureMtx) as (a, b, c, d, e, f): u = a s + b t + c, v = d s + e t + f"""
+    sx = repeat[0] / scale[0] if abs(scale[0]) > 1e-7 else 0.0
+    sy = repeat[1] / scale[1] if abs(scale[1]) > 1e-7 else 0.0
+    tx, ty = -trans[0], -(trans[1] + ((scale[1] / repeat[1]) if wrap_t == 2 else 0.0))
+    c, n = math.cos(-rot), math.sin(-rot)
+    return (sx * c, -sx * n, sx * (c * tx - n * ty), sy * n, sy * c, sy * (n * tx + c * ty))
+
+
+def layer(f, t):
+    """A TObj: a texture and how it goes onto the ones before it"""
+    tf = f.u32(t + 0x40)
+    out = {"tex": f.texture(t), "id": f.u32(t + 8), "src": max(0, f.u32(t + 0x0C) - 4), "coord": tf & 0xF,
+           "op": (tf >> 16) & 0xF, "aop": (tf >> 20) & 0xF, "ext": not tf & 0x50, "ratio": f.f32(t + 0x44),
+           "wrap": (f.u32(t + 0x34), f.u32(t + 0x38)), "repeat": (max(1, f.u8(t + 0x3C)), max(1, f.u8(t + 0x3D))),
+           "rot": f.f32(t + 0x18), "scale": (f.f32(t + 0x1C), f.f32(t + 0x20)), "trans": (f.f32(t + 0x28), f.f32(t + 0x2C)),
+           "tint": None}
+    if out["op"] == OP_BLEND and out["ratio"] > 0.999:
+        out["op"] = OP_REPLACE
+    out["mtx"] = tex_matrix(out["rot"], out["scale"], out["trans"], out["repeat"], out["wrap"][1])
+    # its own colours (TObjTev: every one in the rooms is TEX0 / KONST by the texel: black is the first, white the other)
+    tev = f.u32(t + 0x58)
+    if tev and f.u32(tev + 0x1C) & TEV_COLOR and f.raw(tev + 8, 4) == bytes((0x85, 0x80, 0x08, 0x0F)):
+        out["tint"] = tuple(v / 255.0 for v in f.raw(tev + 0x10, 3)) + tuple(v / 255.0 for v in f.raw(tev + 0x14, 3))
+    return out
+
+
 def material(f, mobj):
     if not mobj:
         return None
@@ -302,34 +336,27 @@ def material(f, mobj):
     tobj = f.u32(mobj + 8)
     mat = f.u32(mobj + 12)
     pe = f.u32(mobj + 0x14)
-    out = {"rendermode": rm, "tex": -1, "wrap": (1, 1), "repeat": (1, 1), "uvscale": (1.0, 1.0), "uvtrans": (0.0, 0.0),
-           "diffuse": (255, 255, 255, 255), "ambient": (128, 128, 128, 255), "alpha": 1.0, "pe": None, "texflags": 0}
+    out = {"rendermode": rm, "tex": -1, "wrap": (1, 1), "uvscale": (1.0, 1.0),
+           "diffuse": (255, 255, 255, 255), "ambient": (128, 128, 128, 255), "alpha": 1.0, "pe": None, "base": None, "layers": []}
     if mat:
         out["ambient"] = tuple(f.raw(mat, 4))
         out["diffuse"] = tuple(f.raw(mat + 4, 4))
         out["alpha"] = f.f32(mat + 12)
     if pe:
         out["pe"] = tuple(f.raw(pe, 12))
-    # the first texture that is a colour map (HSD TOBJ_COLORMAP bits 0xF in flags at 0x40); others are lightmaps
     t = tobj
+    layers = []
     while t:
-        tf = f.u32(t + 0x40)
-        if (tf & 0xF) and out["tex"] < 0:
-            out["tex"] = f.texture(t)
-            out["wrap"] = (f.u32(t + 0x34), f.u32(t + 0x38))
-            out["repeat"] = (f.u8(t + 0x3C), f.u8(t + 0x3D))
-            out["uvscale"] = (f.f32(t + 0x1C), f.f32(t + 0x20))
-            out["uvtrans"] = (f.f32(t + 0x28), f.f32(t + 0x2C))
-            out["texflags"] = tf
-            out["texid"] = f.u32(t + 8)   # (its GXTexMapID: which TexAnim of a MatAnim moves it)
+        layers.append(layer(f, t))
         t = f.u32(t + 4)
-    if out["tex"] < 0 and tobj:
-        out["tex"] = f.texture(tobj)
-        out["wrap"] = (f.u32(tobj + 0x34), f.u32(tobj + 0x38))
-        out["repeat"] = (f.u8(tobj + 0x3C), f.u8(tobj + 0x3D))
-        out["uvscale"] = (f.f32(tobj + 0x1C), f.f32(tobj + 0x20))
-        out["uvtrans"] = (f.f32(tobj + 0x28), f.f32(tobj + 0x2C))
-        out["texid"] = f.u32(tobj + 8)
+    # the first texture on the mesh's own coordinates is its surface, what comes after goes over it in turn (a reflection
+    # too; a highlight's place depends on the lights: left out)
+    if layers and layers[0]["coord"] != TEX_REFLECTION:
+        out["base"] = layers.pop(0)
+    out["layers"] = [q for q in layers if q["coord"] in (TEX_UV, TEX_REFLECTION) and q["op"] not in (OP_NONE, OP_PASS)]
+    if out["base"]:
+        out["tex"], out["wrap"] = out["base"]["tex"], out["base"]["wrap"]
+        out["replaces"] = out["base"]["op"] == OP_REPLACE
     return out
 
 
@@ -364,6 +391,12 @@ def envelope_mtx(f, p, joints, inv, owner_flags=JOBJ_SKELETON_ROOT):
             m += w * (jm @ ib if ib is not None else np.eye(4))
         out.append(m)
     return out
+
+
+def through(m, uv):
+    """Coordinates through a texture matrix (tex_matrix)"""
+    uv = np.array(uv, dtype=np.float64)
+    return np.stack([m[0] * uv[:, 0] + m[1] * uv[:, 1] + m[2], m[3] * uv[:, 0] + m[4] * uv[:, 1] + m[5]], axis=1).astype(np.float32)
 
 
 def load_model(f, root_joint):
@@ -409,17 +442,24 @@ def load_model(f, root_joint):
         if mat:
             me.tex = mat["tex"]
             me.material = mat
+        base = mat["base"] if mat else None
+        over = mat["layers"] if mat else []
+        src = base["src"] if base else 0
+        extra = [[] for _ in over]
         pos, uv, col, nrm = [], [], [], []
         for v in corners:
             m = xf(v)
             x, y, z = v["pos"]
             pos.append(m[:3, :3] @ (x, y, z) + m[:3, 3])
-            uv.append(v["uv"] if v["uv"] is not None else (0.0, 0.0))
+            uv.append(v["uvs"].get(src) or v["uv"] or (0.0, 0.0))
+            for q, e in zip(over, extra):
+                e.append(v["uvs"].get(q["src"]) or v["uv"] or (0.0, 0.0))
             col.append(v["clr"] if v["clr"] is not None else (255, 255, 255, 255))
             n = v["nrm"]
             nrm.append(m[:3, :3] @ n if n is not None else (0.0, 1.0, 0.0))
         me.pos = np.array(pos, dtype=np.float32)
-        me.uv = np.array(uv, dtype=np.float32)
+        me.uv = through(base["mtx"], uv) if base else np.array(uv, dtype=np.float32)
+        me.over = [through(q["mtx"], e) if q["coord"] == TEX_UV else None for q, e in zip(over, extra)]
         me.col = np.array(col, dtype=np.uint8)
         me.nrm = np.array(nrm, dtype=np.float32)
         me.has_clr = any(v["clr"] is not None for v in corners)

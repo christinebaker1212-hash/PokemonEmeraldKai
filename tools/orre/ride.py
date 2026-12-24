@@ -36,7 +36,7 @@ WHEEL = 29
 
 def persp(f, meshes, eye, yaw, fov, W, H):
     """The meshes from EYE looking level toward YAW (degrees; 0 is -z), FOV across: (H, W, 3) floats. Triangles are cut
-    at the near plane; the map's vertex colours are white at 255 (the rooms' at 128)."""
+    at the near plane; the vertex colours are white at 255."""
     cy, sy = np.cos(np.radians(yaw)), np.sin(np.radians(yaw))
     fwd, right, up = np.array([sy, 0, -cy]), np.array([cy, 0, sy]), np.array([0, 1.0, 0])
     foc = (W / 2) / np.tan(np.radians(fov) / 2)

@@ -171,7 +171,7 @@ part:
   rooms' 17,000 meshes, the furniture, machines and fittings; the rest carry Colosseum's own baked vertex colours and
   stay as they are) gets each vertex's colour as GX works it out: the material's colour (or the vertex's:
   RENDER_VERTEX) times (material ambient x ambient light + each light's colour by how far the normal faces it),
-  doubled as GX's TEV doubles the baked ones (255 in the pack is twice full strength). Props (the truck, the sack...)
+  never doubled: 255 is full strength (below, "Colosseum's materials"). Props (the truck, the sack...)
   stand in any room and get a sun and a fill of their own (DEFAULT_LIGHTS). No specular, no light animations (every
   light has an animation record; not read yet), and the people's sprites aren't lit (only five rooms have a light
   on a person that isn't white: THE UNDER's bottom, the lab's garage, MT. BATTLE's magma rooms).
@@ -182,6 +182,24 @@ part:
   scene close-ups. About 2 to 3 ms a frame (MOEMON_O3D_PERF=1).
 - Also in the pack: meshes on JOBJ_HIDDEN joints are left out (1.186.1), a set of one mesh with an 8 x 8 test card is
   a dark screen, vertex-alpha layers are see-through (1.188.0).
+
+## Colosseum's materials (2026-12-24: tools/orre/hsd.py material / layer, build_pack.py, o3d.c DrawTriangle)
+HSD's own rules, from the decomp's src/hsd (tobj.c, mobj.c, state.c); before this only one texture and its colour were drawn.
+- **Strength**: no colour is doubled (GX_CS_SCALE_1). The places' photos on Colosseum's world map (mapsnap*) are the
+  reference to compare a room with.
+- **A texture (TObj)**: flags at + 0x40: bits 0-3 how it's laid (0 by UV, 1 a reflection, 2 a highlight), 0x10 diffuse,
+  0x20 specular, 0x40 ambient, 0x80 ext; bits 16-19 its colour's rule (1 alpha mask, 2 RGB mask, 3 blend, 4 times,
+  5 replace, 6 pass, 7 add, 8 take away), 20-23 its alpha's (0 none, 1 mask, 2 blend, 3 times, 4 replace, 5 pass, 6 add,
+  7 take away). The UV's matrix: moved, turned, then scaled by repeat / scale. The source at + 0xC less 4 is which UV set.
+- **Tints** (TObjTev at + 0x58): the texel picks between two colours (AGATE's water: a grey texture, blue by its tint).
+- **Layers**: what goes over the first texture (up to five; reflections turn with the camera, and with a model's own turn).
+- **Things that move**: a texture's slide (kind 1), tint (4), a material's own colour and alpha (5).
+- **Blending** (the mesh's PE record): see-through by alpha, added (1,4,1 by alpha; 1,1,1 as it is), taken away (type 3),
+  1,1,2 added over what's behind times it (REALGAM TOWER's glass ornaments). An added mesh honours its culling: both faces would add twice.
+- A see-through sheet nearer the field camera than 0.4 of its distance isn't drawn (sView.mist: the mist over the RELIC
+  STONE's grove hangs above Colosseum's camera and in front of ours).
+- MT. BATTLE's red magma and AGATE's white mist are Colosseum's own numbers.
+- The whole pack builds in about 1 min 45 s, a room a core.
 
 ## Sound (2026-11-10: musyx/, include/orre_sound.h)
 - **Colosseum's own songs and sound effects play, from the disc's own data** (the user, 2026-11-10: "go ahead and use
@@ -746,6 +764,9 @@ player came from; floorGetNextFloorID in a leaving script is the room gone to. I
   again and its script puts the player at the other end (flag 1104: 1 = THE UNDER's end). Those four rooms keep their
   shot inside the .map: build_pack.py writes it out as "<room>/ride.cam" (hsd_cam.py extract).
 - A touch spot under the player after a scene moved them waits until they've left it (orre_npcs.c sHeroByScene).
+- **Lifts** (the door table's kind 2; anims open, close, up, down): the ride between floors is a warp, so their doors
+  open as the player comes near and shut behind them (orre_vm.c TouchLift; until 2026-12-24 each stood opening and
+  shutting without end). The ones a room's scripts ride (sLifts) move by floorEventCtrlElevator.
 - A message whose script closes it leaves the screen (orre_vm.c sBoxUp / HideMessage): Kai's field box counts as hidden
   once its words are printed, so it used to stay over wordless shots.
 
@@ -802,7 +823,8 @@ save asked for (orre_vm.c Orre_VmEnded). START skips it.
 - HSD: instance joints (flag 0x1000) draw the one joint their child points to, never its siblings (drawing the
   siblings blew one map up to 3.4 million triangles). Envelope vertices bound to one joint at full weight are in that
   joint's space. Baked shadows are see-through black meshes (render mode bit 0x40000000). GX intensity textures (I4,
-  I8) carry their intensity as alpha too. Colosseum's baked vertex colours are half strength (128 = white).
+  I8) carry their intensity as alpha too. Colosseum's baked vertex colours are full strength at 255 (until 2026-12-24
+  they were taken for half strength and doubled: washed out).
 - grid.py's wall tests are numpy (35 times faster than per-segment Python: all 121 rooms in 35 s); gen_maps.py and
   build_pack.py both build every grid (maps.build_grid).
 - Big 1024 x 1024 atlases (90 of them) look blocky up close under Platinum's camera: that is their own resolution

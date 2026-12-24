@@ -392,7 +392,8 @@ static bool8 TrainRoom(void)
     train = O3D_SetThing(sTrain[sTrainAt].train);
     O3D_ThingPlay(train, 0, 0.0f, FALSE);
     if (CardPics())
-        O3D_Card(0, sCardPics, train, 12, sHeight[W_HERO], 0.0f, 0.0f, 0.0f);   // (std070: the hero on its joint 12)
+        O3D_Card(0, sCardPics, train, 12, sHeight[W_HERO], 0.0f, 4.0f, 0.0f);   // (std070: the hero on its joint 12;
+                                                                               // a sprite's face sits lower: over the console)
     OrreSound_Play(sTrain[sTrainAt].sound, 127, TRUE);
     MPNet_Log("orre train: room %u (%s)", sTrain[sTrainAt].room, sTrain[sTrainAt].file);
     return TRUE;

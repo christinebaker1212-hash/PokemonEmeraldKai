@@ -18,7 +18,8 @@ orre3d.pak (little endian): "ORZ3" u32 version, u32 textures, u32 maps, then
   maps:     each char name[32] (the map file's), u32 offset, u32 deflated bytes, u32 bytes; the body zlib'd:
             u32 sets; each: u8 kind (0 the place, 2 the sky), u8 pad x3, u32 meshes; each mesh:
               s32 texture (-1 none), u32 render mode (HSD MObj), u8 flags (1 see-through, 2 cull back, 4 cull front,
-              8 vertex colours), u8 wrap S, T (0 clamp, 1 repeat, 2 mirror), u8 pad, f32 uv scale S, T,
+              8 vertex colours, 16 / 32 / 48 added by its alpha / added as it is / taken away, 64 its texture's alpha unused,
+              128 added and what's behind it times it), u8 wrap S, T (0 clamp, 1 repeat, 2 mirror), u8 pad, f32 uv scale S, T,
               u8 diffuse r g b a, f32 alpha, u32 vertices, u32 indices;
               vertices: f32 x y z, f32 u v, u8 r g b a, s8 nx ny nz, u8 pad (28 bytes); indices u16, or u32 past 65535
               vertices (triangles; Colosseum's units, Y up)
@@ -32,16 +33,20 @@ orre3d.pak (little endian): "ORZ3" u32 version, u32 textures, u32 maps, then
               u32 mesh (its record's place among the map's meshes, every set's in order), u8 kind (1 the texture
               slides: f32 du dv a sample, its coordinates' own; 2 the mesh moves with its joint: f32 x12 a sample, a
               3x4 matrix's rows from its rest place, Colosseum units), 3 pad, u32 period (frames, 60 a second, looped),
-              u32 samples (at most ANIM_MAX, spread over the period), the samples
+              u32 samples (at most ANIM_MAX, spread over the period), the samples (kinds 3 to 5: anim_bytes)
+            then what the rooms' scripts move (tools/orre/cast.py), and the textures over the meshes' own (layer_bytes),
+              each u32 how many, then each
   then the data: textures one after another.
 orre_data.pak: "ORDT" u32 version, u32 files, each char name[48] ("<archive>/<member>.<type>"), u32 offset, u32 bytes,
   u32 deflated bytes (0: stored); offsets from the data start (files that are the same share one copy).
 """
 import hashlib
+import multiprocessing
 import os
 import struct
 import sys
 import zlib
+from multiprocessing.pool import ThreadPool
 
 import numpy as np
 
@@ -142,72 +147,116 @@ DEFAULT_LIGHTS = (np.array([0.45, 0.45, 0.45]),
 
 
 def light_mesh(m, lights):
-    """Colosseum's lighting for a mesh its material asks it for (HSD RENDER_DIFFUSE; the user, 2026-11-11: "keep
-    Platinum's style, but add in Colosseum's lighting"): each vertex's colour as GX works it out, the material's
-    colour (or the vertex's own: RENDER_VERTEX) times the material's ambient under the room's ambient light plus
-    every light's colour by how far the surface faces it, baked into the vertex colours the engine draws (128 is
-    full strength there). Unlit meshes (the rooms' own baked vertex colours) stay as they are."""
-    mat = m.material or {}
+    """The vertex colours the engine draws a mesh with, 255 full strength, by HSD's own rules (mobj.c MObjMakeTExp,
+    state.c HSD_SetupChannelMode): the material's colour, the vertices' or both (the render mode's bits 0-1; its alpha
+    bits 13-14 the same way), the material's left out where the texture takes its place, and for a mesh its material
+    asks light for (RENDER_DIFFUSE; the user, 2026-11-11: "keep Platinum's style, but add in Colosseum's lighting")
+    the room's lights as GX works them out: the material's ambient under the ambient light plus every light's colour by
+    how far the surface faces it. The material's alpha stays its own (mesh_bytes writes it)."""
+    mat = m.material = dict(m.material or {})
     rm = mat.get("rendermode", 0)
-    if not rm & 4 or lights is None or not len(m.pos):
+    if not len(m.pos):
         return
-    amb, ls = lights
-    n = m.nrm.astype(np.float64)
-    ln = np.linalg.norm(n, axis=1, keepdims=True)
-    n = np.where(ln > 1e-6, n / np.maximum(ln, 1e-6), np.array([[0.0, 1.0, 0.0]]))
-    mamb = np.array(mat.get("ambient", (128, 128, 128, 255))[:3], dtype=np.float64) / 255.0
-    total = np.tile(amb * mamb, (len(n), 1))
-    for kind, p, col in ls:
-        if kind == 1:
-            d = np.clip(n @ p, 0.0, 1.0)[:, None]
-        else:
-            to = p[None, :] - m.pos.astype(np.float64)
-            tl = np.linalg.norm(to, axis=1, keepdims=True)
-            d = np.clip(np.sum(n * to / np.maximum(tl, 1e-6), axis=1), 0.0, 1.0)[:, None]
-        total += d * col[None, :]
-    total = np.clip(total, 0.0, 1.0)
-    if rm & 2 and m.has_clr:
-        base = m.col[:, :3].astype(np.float64) / 255.0 * 2.0   # (the rooms' vertex colours: 128 is white)
-        alpha = m.col[:, 3]
+    how, clear = rm & 3 or 1, rm >> 13 & 3 or rm & 3 or 1
+    diffuse = np.array(mat.get("diffuse", (255,) * 4)[:3], dtype=np.float64) / 255.0
+    vertex = m.col[:, :3].astype(np.float64) / 255.0 if m.has_clr else np.tile(diffuse, (len(m.pos), 1))
+    lit = bool(rm & 4) and lights is not None
+    if mat.get("replaces"):
+        base = vertex if lit and how & 2 and m.has_clr else np.ones((len(m.pos), 3))   # (only the light on the texture)
+    elif how == 1 or not m.has_clr:
+        base = np.tile(diffuse, (len(m.pos), 1))
     else:
-        base = np.tile(np.array(mat.get("diffuse", (255, 255, 255, 255))[:3], dtype=np.float64) / 255.0, (len(n), 1))
-        alpha = np.full(len(n), 255, dtype=np.uint8)
-    # (GX's TEV doubles the lit colour as it does the rooms' baked ones: 255 here is twice full strength, so a face
-    # the lights reach fully is as bright as before and one turned away falls to its ambient)
-    out = np.clip(base * total * 255.0, 0, 255).astype(np.uint8)
-    m.col = np.concatenate([out, alpha[:, None].astype(np.uint8)], axis=1)
+        base = vertex * diffuse if how == 3 else vertex
+    if lit:
+        amb, ls = lights
+        n = m.nrm.astype(np.float64)
+        ln = np.linalg.norm(n, axis=1, keepdims=True)
+        n = np.where(ln > 1e-6, n / np.maximum(ln, 1e-6), np.array([[0.0, 1.0, 0.0]]))
+        mamb = np.array(mat.get("ambient", (128, 128, 128, 255))[:3], dtype=np.float64) / 255.0
+        total = np.tile(amb * mamb, (len(n), 1))
+        for kind, p, col in ls:
+            if kind == 1:
+                d = np.clip(n @ p, 0.0, 1.0)[:, None]
+            else:
+                to = p[None, :] - m.pos.astype(np.float64)
+                tl = np.linalg.norm(to, axis=1, keepdims=True)
+                d = np.clip(np.sum(n * to / np.maximum(tl, 1e-6), axis=1), 0.0, 1.0)[:, None]
+            total += d * col[None, :]
+        base = base * np.clip(total, 0.0, 1.0)
+    alpha = m.col[:, 3] if clear & 2 and m.has_clr else np.full(len(m.pos), 255, dtype=np.uint8)
+    if clear == 2:
+        mat["alpha"] = 1.0
+    m.col = np.concatenate([np.clip(np.round(base * 255.0), 0, 255), alpha[:, None]], axis=1).astype(np.uint8)
     m.has_clr = True
+
+
+def blending(mat):
+    """How the mesh goes onto the picture (state.c HSD_SetupPEMode: the material's PEDesc: type, source and destination
+    factor; with none, RENDER_XLU by its alpha): None whole, 0 by its alpha, 1 its light added by its alpha, 2 added as
+    it is, 3 taken away, 10 added and what's behind it times it (src/orre/o3d.c OMesh.glow)"""
+    pe = mat.get("pe")
+    if not pe:
+        return 0 if mat.get("rendermode", 0) & 0x40000000 else None
+    kind = tuple(pe[4:7])
+    if kind[0] == 0 or kind == (1, 1, 0):
+        return None
+    if kind[0] == 3:
+        return 3
+    if kind == (1, 1, 2):
+        return 10
+    return 1 if kind == (1, 4, 1) else 2 if kind[0] == 1 and kind[1] in (1, 2) else 0
 
 
 def mesh_bytes(m, tex_index):
     mat = m.material or {}
-    rm = mat.get("rendermode", 0)
-    flags = 0
-    if rm & 0x40000000 or mat.get("alpha", 1.0) < 1.0:
-        flags |= 1
-    # (see-through by its vertices alone: HSD's alpha from the vertex colours (RENDER_ALPHA_VTX / _BOTH) with
-    # vertices that aren't solid: AGATE's shrine's tree shadows over the grove, PYRITE's: 7 meshes)
-    if m.has_clr and ((rm >> 13) & 3) >= 2 and len(m.col) and int(m.col[:, 3].min()) < 250:
-        flags |= 1
+    how = blending(mat)
+    flags = 0 if how is None else (how & 3) << 4 | 1 | (128 if how == 10 else 0)
     if m.flags & 0x8000:
         flags |= 2
     if m.flags & 0x4000:
         flags |= 4
     if m.has_clr:
         flags |= 8
+    # (the texture's own alpha left alone by its alpha operation, or by a mesh drawn whole with no alpha test)
+    base, pe = mat.get("base"), mat.get("pe")
+    if base and (base["aop"] in (0, 5) or (how is None and not (pe and (pe[9], pe[11]) != (7, 7)))):
+        flags |= 64
     ws, wt = mat.get("wrap", (1, 1))
-    us, vs = mat.get("uvscale", (1.0, 1.0))
     diff = mat.get("diffuse", (255, 255, 255, 255))
     # vertices, shared ones once
     nrm = np.clip(np.round(m.nrm * 127), -127, 127).astype(np.int8)
     rec = np.zeros(len(m.pos), dtype=[("p", "<f4", 3), ("uv", "<f4", 2), ("c", "u1", 4), ("n", "i1", 3), ("x", "u1")])
     rec["p"], rec["uv"], rec["c"], rec["n"] = m.pos, m.uv, m.col, nrm
-    uniq, first, inv = np.unique(rec.view(np.void(28)), return_index=True, return_inverse=True)
+    over = [(q, uv) for q, uv in zip(mat.get("layers", []), getattr(m, "over", []))]
+    whole = np.concatenate([rec.view(np.uint8).reshape(len(rec), 28)]
+                           + [uv.astype("<f4").copy().view(np.uint8).reshape(len(rec), 8) for _, uv in over if uv is not None], axis=1)
+    _, first, inv = np.unique(whole.copy().view(np.dtype((np.void, whole.shape[1]))).ravel(), return_index=True, return_inverse=True)
     m.pack_first = first   # (which corner each kept vertex is: tools/orre/cast.py)
-    idx = inv.astype("<u4" if len(uniq) > 65535 else "<u2")
-    head = struct.pack("<iIBBBBffBBBBfII", tex_index, rm, flags, ws & 3, wt & 3, 0, us, vs, *diff,
-                       mat.get("alpha", 1.0), len(uniq), len(idx))
-    return head + uniq.tobytes() + idx.tobytes()
+    m.pack_over = [(q, None if uv is None else uv[first].astype("<f4")) for q, uv in over]
+    idx = inv.astype("<u4" if len(first) > 65535 else "<u2")
+    head = struct.pack("<iIBBBBffBBBBfII", tex_index, mat.get("rendermode", 0), flags, ws & 3, wt & 3, 0, 1.0, 1.0, *diff,
+                       mat.get("alpha", 1.0), len(first), len(idx))
+    return head + rec[first].tobytes() + idx.tobytes()
+
+
+def layer_bytes(m, number):
+    """What goes over mesh NUMBER's surface texture, one after another (HSD's TObjs past the first), each (its texture, its
+    bytes) as a mesh's: s32 texture, u32 mesh, u8 coordinates (0 its own, 1 a reflection: the surface's direction as
+    the camera sees it), u8 operation (HSD's TEX_COLORMAP), u8 alpha's, u8 1 under the light, u8 wrap S, T, 2 pad, f32 how
+    much (BLEND), then f32 x6 the reflection's matrix, or u32 vertices, f32 u v each"""
+    mat = m.material or {}
+    out = []
+    for q, uv in m.pack_over:
+        b = struct.pack("<iIBBBBBB2xf", -1, number, q["coord"], q["op"], q["aop"],
+                        1 if mat.get("rendermode", 0) & 4 and not q["ext"] else 0, q["wrap"][0] & 3, q["wrap"][1] & 3, q["ratio"])
+        if uv is None:
+            a = q["mtx"]   # (tobj.c TObjMakeReflectionMtx)
+            b += struct.pack("<6f", 0.5 * a[0], -0.5 * a[1], 0.5 * a[0] + 0.5 * a[1] + a[2],
+                             0.5 * a[3], -0.5 * a[4], 0.5 * a[3] + 0.5 * a[4] + a[5])
+        else:
+            b += struct.pack("<I", len(uv)) + uv.tobytes()
+        out.append((q["tex"], b))
+    return out
 
 
 # ---- what moves in a map (Colosseum's model sets' animations, played in a loop by src/orre/o3d.c):
@@ -215,11 +264,13 @@ def mesh_bytes(m, tex_index):
 #   mesh's joint moving (the set's AnimJoint: wheels, fans, machines). Sampled every frame (60 a second) of the
 #   animation's length, at most ANIM_MAX samples (longer ones stretched over them)
 ANIM_MAX = 600
-HSD_A_T_TRAU, HSD_A_T_TRAV = 2, 3
+HSD_A_T_TRAU, HSD_A_T_TRAV, HSD_A_T_KONST_R = 2, 3, 12   # (KONST r g b a, TEV0 r g b a)
+HSD_A_M_MOVED = (4, 5, 6, 10)   # (a material's diffuse r g b, its alpha)
 
 
-def _tex_anims(f, root, mat_list):
-    """{dobj: [texanim, ...]}: the model set's first MatAnimJoint tree paired with its joints"""
+def _tex_anims(f, root, mat_list, field=8):
+    """{dobj: [texanim, ...]}: the model set's first MatAnimJoint tree paired with its joints (FIELD 4: [aobj], the
+    material's own)"""
     out = {}
 
     def pair(j, a):
@@ -227,10 +278,10 @@ def _tex_anims(f, root, mat_list):
             d = f.u32(j + 0x10) if not f.u32(j + 4) & (hsd.JOBJ_PTCL | hsd.JOBJ_SPLINE) else 0
             m = f.u32(a + 8)
             while d and m:
-                tas, ta = [], f.u32(m + 8)
+                tas, ta = [], f.u32(m + field)
                 while ta:
                     tas.append(ta)
-                    ta = f.u32(ta)
+                    ta = f.u32(ta) if field == 8 else 0
                 if tas:
                     out[d] = tas
                 d, m = f.u32(d + 4), f.u32(m)
@@ -250,30 +301,87 @@ def _samples(end):
     return period, [k * period / n for k in range(n)]
 
 
-def _uv_anim(f, tas, texid, base):
-    """The colour map's slide, (period, [(du, dv)]) in its coordinates, or None"""
-    for ta in tas:
-        if f.u32(ta + 4) != texid or not f.u32(ta + 8):
-            continue
-        aobj = f.u32(ta + 8)
-        tracks, fo = {}, f.u32(aobj + 8)
-        while fo:
-            typ, keys = hsd_anim.decode_fobj(f, fo)
-            tracks[typ] = keys
-            fo = f.u32(fo)
-        if HSD_A_T_TRAU not in tracks and HSD_A_T_TRAV not in tracks:
-            return None
-        period, frames = _samples(f.f32(aobj + 4))
-        out = []
+def _tracks(f, aobj):
+    """An AObj's (length, {track: keys})"""
+    tracks, fo = {}, f.u32(aobj + 8)
+    while fo:
+        typ, keys = hsd_anim.decode_fobj(f, fo)
+        tracks[typ] = keys
+        fo = f.u32(fo)
+    return f.f32(aobj + 4), tracks
+
+
+def _layer_anims(f, tas, q):
+    """A texture layer's own moves: [(kind, period, samples)]: 1 its slide (du, dv) in its coordinates, 4 its tint (the
+    colour white becomes, then black's: HSD's KONST and TEV0)"""
+    out = []
+    ta = next((t for t in tas if f.u32(t + 4) == q["id"] and f.u32(t + 8)), None)
+    end, tracks = _tracks(f, f.u32(ta + 8)) if ta else (1.0, {})
+    if HSD_A_T_TRAU in tracks or HSD_A_T_TRAV in tracks:
+        period, frames = _samples(end)
+        slide = []
         for t in frames:
-            tu = hsd_anim.sample(tracks.get(HSD_A_T_TRAU), t)
-            tv = hsd_anim.sample(tracks.get(HSD_A_T_TRAV), t)
-            # (HSD's texture matrix takes the translation off the coordinates: they slide the other way)
-            out.append((-((tu if tu is not None else base[0]) - base[0]), -((tv if tv is not None else base[1]) - base[1])))
-        if all(abs(a) < 1e-6 and abs(b) < 1e-6 for a, b in out):
-            return None
-        return period, out
-    return None
+            tr = [hsd_anim.sample(tracks.get(k), t) for k in (HSD_A_T_TRAU, HSD_A_T_TRAV)]
+            m = hsd.tex_matrix(q["rot"], q["scale"], [q["trans"][k] if v is None else v for k, v in enumerate(tr)],
+                               q["repeat"], q["wrap"][1])
+            slide.append((m[2] - q["mtx"][2], m[5] - q["mtx"][5]))
+        still = all(abs(u - slide[0][0]) < 1e-6 and abs(v - slide[0][1]) < 1e-6 for u, v in slide)
+        if not still:
+            out.append((1, period, slide))
+        elif max(abs(slide[0][0]), abs(slide[0][1])) > 1e-6:
+            out.append((1, 1, slide[:1]))
+    if q["tint"]:
+        keys = [k for k in range(6) if HSD_A_T_KONST_R + k + (k > 2) in tracks]
+        period, frames = _samples(end) if keys else (1, [0])
+        tint = []
+        for t in frames:
+            c = list(q["tint"])
+            for k in keys:
+                v = hsd_anim.sample(tracks[HSD_A_T_KONST_R + k + (k > 2)], t)
+                c[k] = c[k] if v is None else min(1.0, max(0.0, v))
+            tint.append(tuple(c))
+        if all(c == tint[0] for c in tint):
+            period, tint = 1, tint[:1]
+        if period > 1 or any(abs(v - w) > 0.002 for v, w in zip(tint[0], (1, 1, 1, 0, 0, 0))):
+            out.append((4, period, tint))
+    return out
+
+
+def mat_anims(f, root, mat_list, meshes, door=False):
+    """[(mesh index, 5, period, samples)]: a material's colour and alpha as its MatAnim's AObj moves them (screens and
+    lamps coming and going), r g b a: the mesh's own then kept white and whole, for the engine to multiply. A colour or
+    alpha that holds still (or a door's, as it stands shut) is the material's from the start. Before light_mesh."""
+    out, aobjs = [], _tex_anims(f, root, mat_list, 4) if mat_list else {}
+    for i, m in enumerate(meshes):
+        ao = (aobjs.get(getattr(m, "dobj", None)) or [0])[0]
+        if not ao:
+            continue
+        mat = m.material = dict(m.material or {})
+        end, tracks = _tracks(f, ao)
+        rest = [v / 255.0 for v in mat.get("diffuse", (255,) * 4)[:3]] + [mat.get("alpha", 1.0)]
+        period, frames = _samples(end)
+        got = []
+        for t in frames:
+            c = list(rest)
+            for k, typ in enumerate(HSD_A_M_MOVED):
+                v = hsd_anim.sample(tracks.get(typ), t)
+                if v is not None:
+                    c[k] = min(1.0, max(0.0, 1.0 - v if k == 3 else v))   # (alpha is kept as how clear it is)
+            got.append(tuple(c))
+        if door or all(max(abs(a - b) for a, b in zip(c, got[0])) < 0.002 for c in got):
+            mat["diffuse"] = tuple(int(round(v * 255)) for v in got[0][:3]) + tuple(mat.get("diffuse", (255,) * 4)[3:])
+            mat["alpha"] = got[0][3]
+            continue
+        rm = mat.get("rendermode", 0)
+        moved = (0 if rm & 3 == 2 or mat.get("replaces") else 1, 0 if (rm >> 13 & 3 or rm & 3) == 2 else 1)
+        if not any(moved):
+            continue
+        if moved[0]:
+            mat["diffuse"] = (255, 255, 255) + tuple(mat.get("diffuse", (255,) * 4)[3:])
+        if moved[1]:
+            mat["alpha"] = 1.0
+        out.append((i, 5, period, [(c[:3] if moved[0] else (1.0, 1.0, 1.0)) + ((c[3],) if moved[1] else (1.0,)) for c in got]))
+    return out
 
 
 def _joint_worlds(f, root, pose, frame):
@@ -302,11 +410,10 @@ def set_anims(f, ms, meshes, door=None):
     tex = _tex_anims(f, root, mj) if mj else {}
     for i, m in enumerate(meshes):
         mat = m.material or {}
-        tas = tex.get(getattr(m, "dobj", None))
-        if tas and "texid" in mat:
-            a = _uv_anim(f, tas, mat["texid"], mat.get("uvtrans", (0.0, 0.0)))
-            if a:
-                out.append((i, 1, a[0], a[1], 0))
+        tas = tex.get(getattr(m, "dobj", None)) or []
+        for n, q in enumerate([mat.get("base")] + mat.get("layers", [])):
+            if q:
+                out += [(i, k, period, samples, n) for k, period, samples in _layer_anims(f, tas, q)]
     lst = f.ptr_list(aj) if aj else []
     if door and not 0 <= door[1] < len(lst):
         return out   # (a door with no opening animation: it stands as it is)
@@ -329,14 +436,91 @@ def set_anims(f, ms, meshes, door=None):
     return out
 
 
+def layers_of(meshes, number):
+    """A prop's or a mover's textures over its meshes' own (NUMBER: a texture's place in the pack)"""
+    got = [q for i, m in enumerate(meshes) for q in layer_bytes(m, i)]
+    return struct.pack("<I", len(got)) + b"".join(struct.pack("<i", number(t)) + b[4:] for t, b in got)
+
+
+def tints(f, meshes):
+    """A prop's or a mover's textures' own colours, still, as set_anims gives a room's"""
+    return [(i, k, p, smp, 0) for i, m in enumerate(meshes) if (m.material or {}).get("base")
+            for k, p, smp in _layer_anims(f, [], m.material["base"])]
+
+
 def anim_bytes(entries):
     """u32 count; each: u32 mesh (its record's place among the map's meshes), u8 kind, u8 door, 2 pad, u32 period,
-    u32 samples, the samples (kind 1: f32 du dv; kinds 2 and 3: f32 x12, a 3x4 matrix's rows)"""
+    u32 samples, the samples (kind 1: f32 du dv; kinds 2 and 3: f32 x12, a 3x4 matrix's rows; 4: f32 x6 a texture's tint,
+    white's colour and black's; 5: f32 x4 the material's r g b a). Kinds 1 and 4: "door" is which texture of the mesh
+    (0 its surface, then layer_bytes' in turn)"""
     body = [struct.pack("<I", len(entries))]
     for mesh, kind, period, samples, door in entries:
         body.append(struct.pack("<IBB2xII", mesh, kind, door, period, len(samples)))
         body.append(np.array(samples, dtype="<f4").tobytes())
     return b"".join(body)
+
+
+def room(job):
+    """One room's .map (and its grid) as the pack has it: its textures, and its bytes in pieces, a mesh's as (its texture
+    among them, the bytes): build() numbers the textures for the whole pack"""
+    src, path, name, conf, tv_set = job
+    import cast
+    data = open(path, "rb").read()
+    f = hsd.HsdFile(data, decode_textures=False)
+    sets = hsd.model_sets(f)
+    body = [struct.pack("<I", len(sets))]
+    anims, objects, layers, first = [], [], [], 0
+    ms_list = f.ptr_list(f.u32(f.roots["scene_data"])) if "scene_data" in f.roots else []
+    # (the room's doors: a door's model is the room's model set 0x1000 + n: colo_rooms.py Room.doors)
+    door_sets = {d[6] & 0xFFF: (d[0], d[7]) for d in (conf or {}).get("doors", []) if d[6]}
+    for si, s in enumerate(sets):
+        kind = 2 if hsd.is_sky(s) else 0
+        body.append(struct.pack("<B3xI", kind, len(s)))
+        lights = scene_lights(f)
+        if si < len(ms_list) and f.u32(ms_list[si]):
+            anims += [(first + i, k, p, smp, 0) for i, k, p, smp in
+                      mat_anims(f, f.u32(ms_list[si]), f.u32(ms_list[si] + 8), s, si in door_sets)]
+        for mi, m in enumerate(s):
+            light_mesh(m, lights if kind != 2 else None)
+            # (a wall screen: a set of one mesh with an 8 x 8 test card, red or a checkerboard, which
+            # Colosseum draws its picture over at run time: a dark, switched-off screen here)
+            if (len(s) == 1 and 0 <= m.tex < len(f.raw_images) and f.raw_images[m.tex][1:3] == (8, 8)) \
+                    or si in tv_set:
+                m.tex = -1
+                m.material = dict(m.material or {}, diffuse=(28, 36, 52, 255), tex=-1, base=None, layers=[])
+                m.has_clr = False   # (the material's colour alone)
+                # (which set it is, for the game to put a TV's picture on it: -(2 + set), no texture to a
+                # game from before: src/orre/o3d.c O3D_TvSet)
+                body.append(mesh_bytes(m, -(2 + si)))
+                continue
+            body.append((m.tex if 0 <= m.tex < len(f.raw_images) else -1, mesh_bytes(m, -1)))
+            layers += [(t if 0 <= t < len(f.raw_images) else -1, b) for t, b in layer_bytes(m, first + mi)]
+        obj = cast.OBJECT_SETS.get(name, {})
+        if si in obj and si < len(ms_list) and f.u32(ms_list[si]):
+            # (a piece the room's scripts move themselves: tools/orre/cast.py)
+            objects.append(cast.record(f, f.u32(ms_list[si]), f.u32(ms_list[si] + 4), s, si, first, obj[si]))
+            anims += [(first + i, k, p, smp, dr) for i, k, p, smp, dr in set_anims(f, ms_list[si], s) if k in (1, 4)]
+        elif si < len(ms_list) and f.u32(ms_list[si]):
+            anims += [(first + i, k, p, smp, dr) for i, k, p, smp, dr in set_anims(f, ms_list[si], s, door_sets.get(si))]
+        first += len(s)
+    m_conf = conf
+    if m_conf:
+        g = orre_maps.build_grid(src, m_conf)
+        body.append(struct.pack("<IHHfff", 1, g["w"], g["h"], g["tile"], g["x0"], g["z0"]))
+        for y in range(g["h"]):
+            for x in range(g["w"]):
+                hs = (g["heights"][y][x] + [0.0, 0.0, 0.0])[:3]
+                fl = (1 if g["walk"][y, x] else 0) | (2 if g["trigger"][y, x] >= 0 else 0) | (int(g["edges"][y, x]) << 4)
+                tid = int(g["trigger"][y, x])
+                beh = orre_maps.STEP_WARP if g["walk"][y, x] and tid in m_conf.get("warps", {}) else 0
+                body.append(struct.pack("<BbBBfff", fl, tid, len(g["heights"][y][x][:3]), beh, *hs))
+    else:
+        body.append(struct.pack("<I", 0))
+    body.append(anim_bytes(anims))   # (after the grid: a game from before reads none of it)
+    body.append(struct.pack("<I", len(objects)) + b"".join(objects))   # (and what the scripts move)
+    body.append(struct.pack("<I", len(layers)))   # (and the textures over the meshes' own)
+    body += layers
+    return f.raw_images, body
 
 
 def build(src, out):
@@ -362,6 +546,7 @@ def build(src, out):
     import ride
     import tv
     tv_sets = {room: {r[1] for r in rows} for room, (_n, rows) in tv.tables(src).items()}
+    jobs = []
     for arc in sorted(os.listdir(src)):
         for fn in sorted(os.listdir(os.path.join(src, arc))):
             if not fn.endswith(".map"):
@@ -374,64 +559,22 @@ def build(src, out):
                     print("note: %s/%s differs from the first %s; the first is kept" % (arc, fn, name))
                 continue
             seen[name] = h
-            f = hsd.HsdFile(data, decode_textures=False)
-            sets = hsd.model_sets(f)
+            jobs.append((src, os.path.join(src, arc, fn), name, map_conf.get(name), tv_sets.get(name, ())))
+    # (the rooms one a core; their textures numbered in the rooms' order, so the pack is the same however many there are)
+    with multiprocessing.get_context("fork").Pool() as pool, ThreadPool() as squeeze:
+        bodies = []
+        for job, (images, body) in zip(jobs, pool.imap(room, jobs)):
             remap = []
-            for raw in f.raw_images:
+            for raw in images:
                 k = hashlib.sha1(repr(raw[:3]).encode() + raw[3] + bytes([raw[4]]) + raw[5]).digest()
                 if k not in tex_keys:
                     tex_keys[k] = len(tex_list)
                     tex_list.append(raw)
                 remap.append(tex_keys[k])
-            body = [struct.pack("<I", len(sets))]
-            anims, objects, first = [], [], 0
-            ms_list = f.ptr_list(f.u32(f.roots["scene_data"])) if "scene_data" in f.roots else []
-            # (the room's doors: a door's model is the room's model set 0x1000 + n: colo_rooms.py Room.doors)
-            door_sets = {d[6] & 0xFFF: (d[0], d[7]) for d in (map_conf.get(name) or {}).get("doors", []) if d[6]}
-            for si, s in enumerate(sets):
-                kind = 2 if hsd.is_sky(s) else 0
-                body.append(struct.pack("<B3xI", kind, len(s)))
-                lights = scene_lights(f)
-                for m in s:
-                    if kind != 2:
-                        light_mesh(m, lights)
-                    # (a wall screen: a set of one mesh with an 8 x 8 test card, red or a checkerboard, which
-                    # Colosseum draws its picture over at run time: a dark, switched-off screen here)
-                    if (len(s) == 1 and 0 <= m.tex < len(f.raw_images) and f.raw_images[m.tex][1:3] == (8, 8)) \
-                            or si in tv_sets.get(name, ()):
-                        m.tex = -1
-                        m.material = dict(m.material or {}, diffuse=(14, 18, 26, 255), tex=-1)
-                        m.has_clr = False   # (the material's colour alone)
-                        # (which set it is, for the game to put a TV's picture on it: -(2 + set), no texture to a
-                        # game from before: src/orre/o3d.c O3D_TvSet)
-                        body.append(mesh_bytes(m, -(2 + si)))
-                        continue
-                    body.append(mesh_bytes(m, remap[m.tex] if 0 <= m.tex < len(remap) else -1))
-                obj = cast.OBJECT_SETS.get(name, {})
-                if si in obj and si < len(ms_list) and f.u32(ms_list[si]):
-                    # (a piece the room's scripts move themselves: tools/orre/cast.py)
-                    objects.append(cast.record(f, f.u32(ms_list[si]), f.u32(ms_list[si] + 4), s, si, first, obj[si]))
-                    anims += [(first + i, k, p, smp, dr) for i, k, p, smp, dr in set_anims(f, ms_list[si], s) if k == 1]
-                elif si < len(ms_list) and f.u32(ms_list[si]):
-                    anims += [(first + i, k, p, smp, dr) for i, k, p, smp, dr in set_anims(f, ms_list[si], s, door_sets.get(si))]
-                first += len(s)
-            m_conf = map_conf.get(name)
-            if m_conf:
-                g = orre_maps.build_grid(src, m_conf)
-                body.append(struct.pack("<IHHfff", 1, g["w"], g["h"], g["tile"], g["x0"], g["z0"]))
-                for y in range(g["h"]):
-                    for x in range(g["w"]):
-                        hs = (g["heights"][y][x] + [0.0, 0.0, 0.0])[:3]
-                        fl = (1 if g["walk"][y, x] else 0) | (2 if g["trigger"][y, x] >= 0 else 0) | (int(g["edges"][y, x]) << 4)
-                        tid = int(g["trigger"][y, x])
-                        beh = orre_maps.STEP_WARP if g["walk"][y, x] and tid in m_conf.get("warps", {}) else 0
-                        body.append(struct.pack("<BbBBfff", fl, tid, len(g["heights"][y][x][:3]), beh, *hs))
-            else:
-                body.append(struct.pack("<I", 0))
-            body.append(anim_bytes(anims))   # (after the grid: a game from before reads none of it)
-            body.append(struct.pack("<I", len(objects)) + b"".join(objects))   # (and what the scripts move)
-            raw_body = b"".join(body)
-            maps.append((name, zlib.compress(raw_body, 9), len(raw_body)))
+            bodies.append((job[2], b"".join(
+                c if isinstance(c, bytes) else struct.pack("<i", remap[c[0]] if c[0] >= 0 else -1) + c[1][4:] for c in body)))
+        for (name, raw_body), z in zip(bodies, squeeze.imap(lambda b: zlib.compress(b[1], 9), bodies)):
+            maps.append((name, z, len(raw_body)))
     # the props (src/data/orre_props.h: the rooms' people with no ORRE person: a sack, a truck, a statue, a POKeMON):
     # Colosseum's own model as a map entry "*<model>" with no grid, posed at its first animation's first frame, in its
     # own units about its feet (src/orre/o3d.c draws it where its person stands, turned as it's turned)
@@ -454,7 +597,8 @@ def build(src, out):
         for m in ms:
             light_mesh(m, DEFAULT_LIGHTS)   # (a prop stands in any room: a sun and a fill of its own)
             body.append(mesh_bytes(m, remap[m.tex] if 0 <= m.tex < len(remap) else -1))
-        body.append(struct.pack("<I", 0))
+        body.append(struct.pack("<I", 0) + anim_bytes(tints(f, ms)) + struct.pack("<I", 0)
+                    + layers_of(ms, lambda t: remap[t] if 0 <= t < len(remap) else -1))
         raw_body = b"".join(body)
         maps.append(("*" + name, zlib.compress(raw_body, 9), len(raw_body)))
     # the models that move (tools/orre/cast.py MODELS): "@<model>"
@@ -469,16 +613,11 @@ def build(src, out):
         ms = [m for i, m in enumerate(hsd.load_model(f, root)) if i not in drop]
         body = [struct.pack("<I", 1), struct.pack("<B3xI", 0, len(ms))]
         for m in ms:
-            # (SKARMORY's steel and UMBREON's coat are near black but for their shine, which isn't drawn: lifted)
-            mat = m.material or {}
-            for key, least in (("ambient", 128), ("diffuse", 112)):
-                if key in mat and max(mat[key][:3]) < least:
-                    up = least - max(mat[key][:3])
-                    mat[key] = tuple(v + up for v in mat[key][:3]) + tuple(mat[key][3:])
             light_mesh(m, DEFAULT_LIGHTS)
             body.append(mesh_bytes(m, texture(f, m.tex)))
-        body.append(struct.pack("<II", 0, 0))
+        body.append(struct.pack("<I", 0) + anim_bytes(tints(f, ms)))
         body.append(struct.pack("<I", 1) + cast.record(f, root, f.u32(ms_ + 4), ms, 0, 0, parts, which, drop))
+        body.append(layers_of(ms, lambda t: texture(f, t)))
         raw_body = b"".join(body)
         maps.append(("@" + name, zlib.compress(raw_body, 9), len(raw_body)))
     # orre3d.pak
@@ -499,14 +638,14 @@ def build(src, out):
         fo.write(head + b"".join(tex_table) + b"".join(map_table) + b"".join(tex_data))
     # orre_data.pak
     files = []
-    for arc in sorted(os.listdir(src)):
-        for fn in sorted(os.listdir(os.path.join(src, arc))):
-            if is_data(arc, fn):
-                data = open(os.path.join(src, arc, fn), "rb").read()
-                z = zlib.compress(data, 9)
-                if len(z) >= len(data):
-                    z = None
-                files.append(("%s/%s" % (arc, fn), data, z))
+    names = [(arc, fn) for arc in sorted(os.listdir(src)) for fn in sorted(os.listdir(os.path.join(src, arc))) if is_data(arc, fn)]
+
+    def squeezed(n):
+        data = open(os.path.join(src, *n), "rb").read()
+        z = zlib.compress(data, 9)
+        return "%s/%s" % n, data, z if len(z) < len(data) else None
+    with ThreadPool() as pool:
+        files += pool.map(squeezed, names)
     # the TVs' pictures (tools/orre/tv.py: a still of each programme, 64 x 64 RGBA)
     for name, pic in sorted(tv.pictures(src).items()):
         data = pic.tobytes()

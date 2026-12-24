@@ -116,9 +116,8 @@ def render(model_path, anim, cam_path, lights=None):
     for m in sorted(ms, key=clear):   # (the see-through ones after the solid, blended over them)
         if not len(m.pos):
             continue
-        if lights is not None:
-            import build_pack
-            build_pack.light_mesh(m, lights)
+        import build_pack
+        build_pack.light_mesh(m, lights)
         mat = m.material or {}
         pos = np.asarray(m.pos, dtype=np.float64) - eye
         cx, cy, cz = pos @ right, pos @ up, pos @ fwd
@@ -134,7 +133,7 @@ def render(model_path, anim, cam_path, lights=None):
         us, vs = mat.get("uvscale", (1.0, 1.0))
         uv = np.asarray(m.uv, dtype=np.float64) if img is not None and len(m.uv) else None
         if getattr(m, "has_clr", False) and len(m.col):
-            col = np.asarray(m.col, dtype=np.float64)[:, :3] / 128.0
+            col = np.asarray(m.col, dtype=np.float64)[:, :3] / 255.0
         else:
             col = np.tile(np.array(mat.get("diffuse", (255, 255, 255, 255))[:3], dtype=np.float64) / 255.0, (len(pos), 1))
         for t in range(0, len(pos) - 2, 3):

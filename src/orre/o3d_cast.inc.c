@@ -200,7 +200,7 @@ static s32 Mover(const char *name)
             if (RoomLoad(&sMover[i].m, file, -1))
             {
                 for (k = 0; k < sMover[i].m.nmesh; k++)
-                    sMover[i].m.mesh[k].alpha = 31, sMover[i].m.mesh[k].solid = TRUE;
+                    sMover[i].m.mesh[k].alpha = 31, sMover[i].m.mesh[k].solid = TRUE, sMover[i].m.mesh[k].glow = GLOW_NONE;
                 ResetObjs(&sMover[i].m);
             }
         }
@@ -554,8 +554,16 @@ static bool8 RiderSprite(u16 spriteId, float *wx, float *wy, float *wz)
 // Model PM at BASE (Colosseum's units), in the room G
 static void DrawModelAt(const OMap *g, const OMap *pm, const Mtx34 b)
 {
-    float S = 16.0f / g->tile, P = pm->tile / 16.0f;
+    float S = 16.0f / g->tile, P = pm->tile / 16.0f, right[3], up[3];
     u32 pass, k, j, ch;
+    for (j = 0; j < 3; j++)   // (the model's turn taken off the camera's directions: its reflections)
+    {
+        float len = sqrtf(b[j] * b[j] + b[4 + j] * b[4 + j] + b[8 + j] * b[8 + j]);
+        len = len > 1e-6f ? len : 1.0f;
+        right[j] = (b[j] * sView.right[0] + b[4 + j] * sView.right[1] + b[8 + j] * sView.right[2]) / len;
+        up[j] = (b[j] * sView.up[0] + b[4 + j] * sView.up[1] + b[8 + j] * sView.up[2]) / len;
+    }
+    sShineRight = right, sShineUp = up;
     for (pass = 0; pass < 2; pass++)
         for (k = 0; k < pm->nmesh; k++)
         {
@@ -594,6 +602,7 @@ static void DrawModelAt(const OMap *g, const OMap *pm, const Mtx34 b)
                                 + (hi[2] - lo[2]) * (hi[2] - lo[2])) / 2;
             DrawMesh(&sPropMesh, pass);
         }
+    sShineRight = sView.right, sShineUp = sView.up;
 }
 
 // ---- the opening's people: upright cards of their field sprites (9 frames: S N W, their two steps each), turned the

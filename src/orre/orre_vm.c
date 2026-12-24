@@ -992,9 +992,12 @@ static void Attach(u32 group, u32 index, u32 togroup, u32 to, u32 joint)
 
 // A room's start (the decomp's floorInitDoors): each door open or closed by its flag. A door that opens when walked
 // up to starts shut every time (its flag is one of Colosseum's first 150, the ones a room's stay lasts)
+static u8 sLiftOpen[(ORRE_DOOR_COUNT + 7) / 8];   // (which lifts' doors stand open: TouchLift)
+
 static void InitDoors(u32 room)
 {
     u32 i;
+    memset(sLiftOpen, 0, sizeof(sLiftOpen));
     for (i = 0; i < ORRE_DOOR_COUNT; i++)
     {
         const struct OrreDoor *d = &sOrreDoors[i];
@@ -1023,6 +1026,27 @@ static u32 ClosedGateAt(s16 x, s16 y, s16 reach, u8 col)
 
 // Doors that open when someone walks up to them (Colosseum's touch triggers in front of a door run the shared script
 // 0x05960005: door mode 0): the player beside a closed leaf's tiles opens it
+// Colosseum's lifts (type 2): the ride is a warp here, so their doors open as the player comes near and shut behind
+// them (floorEventCtrlElevator's 0x81 and 0x82, whose walk in and out the player does themselves)
+#define LIFT_NEAR 18.0f   // (a tile and a half or so)
+
+static void TouchLift(u32 i, bool8 at, float cx, float cz)
+{
+    const struct OrreDoor *d = &sOrreDoors[i];
+    bool8 was = (sLiftOpen[i / 8] >> (i % 8)) & 1;
+    float by = was ? LIFT_NEAR + 6.0f : LIFT_NEAR;
+    bool8 now = at && cx >= d->x0 - by && cx <= d->x1 + by && cz >= d->z0 - by && cz <= d->z1 + by;
+    s32 l = LiftOf(d->index);
+    if (now == was)
+        return;
+    sLiftOpen[i / 8] ^= 1 << (i % 8);
+    OrreSound_Play(0x44, 100, FALSE);
+    if (l >= 0)   // (one its room's scripts move as well)
+        O3D_ThingPlay(O3D_SetThing(sLifts[l].res), now ? sLifts[l].open : sLifts[l].close, 0.0f, FALSE);
+    else
+        O3D_DoorMode(d->index, now ? 0 : 2);
+}
+
 static void TouchDoors(void)
 {
     struct ObjectEvent *p = &gObjectEvents[gPlayerAvatar.objectEventId];
@@ -1035,6 +1059,11 @@ static void TouchDoors(void)
         const struct OrreDoor *d = &sOrreDoors[i];
         if (d->room != sRoom || !d->touch || (d->open && Orre_Flag(d->open)))
             continue;
+        if (d->type == 2)
+        {
+            TouchLift(i, at, cx, cz);
+            continue;
+        }
         // (on its touch trigger, half a tile's slack: a tile's centre seldom lies in a thin trigger; or beside its
         // shut leaf's tiles)
         if ((at && d->x1 > d->x0 - 0.01f && (d->x0 != 0 || d->x1 != 0 || d->z0 != 0 || d->z1 != 0)
